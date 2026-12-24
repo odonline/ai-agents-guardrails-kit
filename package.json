@@ -7,7 +7,8 @@
   },
   "scripts": {
     "docs": "node docs.js",
-    "test": "node test/install.test.js"
+    "test": "node test/install.test.js",
+    "bench:opencode-search": "node test/bench-opencode-search.js"
   },
   "files": [
     "install.js",

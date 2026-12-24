@@ -18,6 +18,7 @@
  *   npm test
  */
 const { execFileSync } = require("child_process");
+const { spawnSync } = require("child_process");
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
@@ -2759,6 +2760,76 @@ test("generated CI runs every check command the stack declares", () => {
       `the "${check.name}" command must survive YAML quoting intact`
     );
   }
+});
+
+test("installs read-only audit report and records it for uninstall", () => {
+  const dir = mkTmp("report-install");
+  writeFixtureFiles(dir, STACK_MARKERS.node());
+  runInstall(dir, ["--agents", "opencode", "--stacks", "node", "--git-hooks", "false", "--yes"]);
+  const reportPath = path.join(dir, ".agent-security/report.js");
+  assert(fs.existsSync(reportPath), "report.js must be installed in the common payload");
+  assert(fs.readFileSync(reportPath, "utf8") === fs.readFileSync(path.join(KIT_ROOT, "templates/common/report.js"), "utf8"), "installed report must match its template");
+  assert(readManifest(dir).files.some((entry) => entry.path === ".agent-security/report.js"), "manifest must record report.js");
+  execFileSync("node", [path.join(dir, ".agent-security/uninstall.js"), "--yes"], { cwd: dir, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+  assert(!fs.existsSync(reportPath), "uninstall must remove the unchanged report via the manifest");
+});
+
+test("audit report aggregates safely and omits raw event fields", () => {
+  const dir = mkTmp("report-private");
+  writeFixtureFiles(dir, STACK_MARKERS.node());
+  runInstall(dir, ["--agents", "opencode", "--stacks", "node", "--git-hooks", "false", "--yes"]);
+  const security = path.join(dir, ".agent-security");
+  fs.writeFileSync(path.join(security, "policy.yaml"), [
+    "blocked_commands:", "  - pattern: 'sentinel-command'", "    action: deny",
+    "protected_paths:", "  - 'sentinel-path'", "required_checks: []", "",
+  ].join("\n"));
+  fs.writeFileSync(path.join(dir, ".cursorignore"), "sentinel-ignore\n");
+  const secret = "RAW_EVENT_SECRET_7f31";
+  fs.writeFileSync(path.join(security, "audit.log"), [
+    JSON.stringify({ action: "deny", tool_name: "Bash", matched_rule: "sentinel-command", command: secret, details: { resolved_path: secret, text: secret }, session: { session_id: secret } }),
+    JSON.stringify({ action: "deny", tool_name: "Read", matched_rule: "policy.yaml pattern 'sentinel-path'", details: { command: secret } }),
+    JSON.stringify({ action: "deny", tool_name: "Read", matched_rule: "'.cursorignore' pattern 'sentinel-ignore'", details: secret }),
+    "not json", JSON.stringify({ action: "unknown", tool_name: "invalid" }), "",
+  ].join("\n"));
+  const result = spawnSync("node", [path.join(security, "report.js"), "--json"], { cwd: dir, encoding: "utf8" });
+  assert(result.status === 0, `report failed: ${result.stderr}`);
+  assert(!result.stdout.includes(secret) && !result.stdout.includes("sentinel-command") && !result.stdout.includes("sentinel-path") && !result.stdout.includes("sentinel-ignore"), "raw event values and patterns must not be emitted");
+  const report = JSON.parse(result.stdout);
+  assert(report.events === 3 && report.invalidLines === 2, "valid and invalid records must be counted");
+  assert(report.ruleHits["blocked_commands[0]"] === 1, "blocked command maps to its positional label");
+  assert(report.ruleHits["protected_paths[0]"] === 1, "protected path maps to its positional label");
+  assert(report.ignoreFileHits[".cursorignore"] === 1, "ignore hits map only to the ignore basename");
+  assert(report.unobservedRules.length === 0, "observed configured rules must not be called unobserved");
+});
+
+test("audit report handles missing log, invalid policy, and preexisting conflict", () => {
+  const dir = mkTmp("report-edge");
+  writeFixtureFiles(dir, STACK_MARKERS.node());
+  const security = path.join(dir, ".agent-security");
+  fs.mkdirSync(security, { recursive: true });
+  fs.writeFileSync(path.join(security, "report.js"), "user-owned\n");
+  runInstall(dir, ["--agents", "opencode", "--stacks", "node", "--git-hooks", "false", "--yes"]);
+  assert(fs.readFileSync(path.join(security, "report.js"), "utf8") === "user-owned\n", "preexisting report must not be overwritten");
+  assert(fs.existsSync(path.join(security, "report.js.new")), "conflict must produce .new");
+  const cmd = (args) => spawnSync("node", [path.join(security, "report.js"), ...args], { cwd: dir, encoding: "utf8" });
+  const missing = cmd(["--json"]);
+  assert(missing.status === 0 && JSON.parse(missing.stdout).missingLog, "missing audit log must produce an empty report");
+  fs.writeFileSync(path.join(security, "policy.yaml"), "blocked_commands: [\n");
+  const invalidPolicy = cmd(["--json"]);
+  assert(invalidPolicy.status !== 0 && /policy/i.test(invalidPolicy.stderr), "invalid policy must fail with a clear error");
+  assert(cmd(["--unknown"]).status !== 0, "unknown arguments must fail");
+});
+
+test("OpenCode search benchmark reports measurements and rejects invalid options", () => {
+  const script = path.join(KIT_ROOT, "test/bench-opencode-search.js");
+  const result = spawnSync("node", [script, "--sizes", "2", "--runs", "1", "--json"], { cwd: KIT_ROOT, encoding: "utf8", timeout: 60000 });
+  assert(result.status === 0, `benchmark failed: ${result.stderr}`);
+  const report = JSON.parse(result.stdout);
+  assert(report.node && report.platform && report.results[0].files === 3, "benchmark metadata and synthetic file count must be reported");
+  assert(Object.keys(report.results[0].measurements).length === 4, "startup and all three scenarios must be measured");
+  assert(!result.stdout.includes(os.tmpdir()), "temporary fixture paths must not be emitted");
+  const invalid = spawnSync("node", [script, "--sizes", "50001"], { cwd: KIT_ROOT, encoding: "utf8" });
+  assert(invalid.status !== 0, "out-of-range sizes must fail");
 });
 
 console.log(`\n${pass} passed, ${fail} failed`);

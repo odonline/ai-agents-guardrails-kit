@@ -79,6 +79,22 @@ as a single file you can read and checksum — see `vendor/VENDOR.md`.
    **Reading** these files is allowed. Reading disables nothing, and prompting
    on reads only trains you to approve `.agent-security/**` prompts reflexively.
 
+## Local Rule Health Report
+
+Run `node .agent-security/report.js` or add `--json` for a stable aggregate
+schema. The report reads the local `policy.yaml` and streams the existing
+`audit.log`; it does not modify either file. It counts actions and tools,
+maps observed policy hits to positional labels such as `blocked_commands[0]`,
+groups ignore-file hits by basename, and lists configured rules not seen in
+the available log. "Not observed" is limited evidence from this machine and
+log period; it does not mean a rule is unnecessary. Invalid records are
+counted and skipped. Commands, paths, patterns, session identifiers, and raw
+event details are never included in report output.
+
+The report is a local summary, not a complete audit. A missing log is treated
+as zero events with an informational notice. Invalid policy or an unreadable
+existing log returns an error; the utility never participates in enforcement.
+
 ## Reading `completion_reports.log`
 
 Three statuses, and the difference between two of them used to be invisible:

@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### Benchmark manual de OpenCode y reporte local de reglas
+
+Se agrega `npm run bench:opencode-search` para medir con fixtures sintéticos
+el arranque del plugin y sus comprobaciones de scope; no mide la búsqueda
+interna de OpenCode ni aplica umbrales de latencia en CI. El payload incorpora
+`.agent-security/report.js`, que resume el audit log local sin imprimir
+comandos, paths, patrones ni detalles crudos.
+
 ### OpenCode ahora puede instalar los guardrails
 
 `--agents opencode` instala un plugin local en `.opencode/plugins/` que evalúa

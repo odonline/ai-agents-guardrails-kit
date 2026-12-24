@@ -59,6 +59,7 @@ const COMMON_FILES = [
   { src: "common/package.json", dest: ".agent-security/package.json" },
   { src: "common/policy_engine.js", dest: ".agent-security/policy_engine.js" },
   { src: "common/policy_loader.js", dest: ".agent-security/policy_loader.js" },
+  { src: "common/report.js", dest: ".agent-security/report.js" },
   { src: "common/final_check.js", dest: ".agent-security/final_check.js" },
   { src: "common/test_policy_engine.js", dest: ".agent-security/test_policy_engine.js" },
   // These three ship into the target on purpose: bootstrap.sh deletes its own
