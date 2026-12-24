@@ -82,7 +82,7 @@ function writeFixture(root, size) {
     "",
   ].join("\n"));
   for (let i = 0; i < size; i++) {
-    const dir = path.join(root, "corpus", `dir-${String(Math.floor(i / 100)).padStart(4, "0")}`);
+    const dir = path.join(root, "corpus", "files", `dir-${String(Math.floor(i / 100)).padStart(4, "0")}`);
     fs.mkdirSync(dir, { recursive: true });
     fs.writeFileSync(path.join(dir, `file-${String(i).padStart(6, "0")}.txt`), "synthetic search benchmark fixture\n");
   }
@@ -91,7 +91,7 @@ function writeFixture(root, size) {
   fs.writeFileSync(path.join(sentinel, "secret.env"), "synthetic sentinel\n");
   const plugin = path.join(root, "guardrails.mjs");
   fs.copyFileSync(PLUGIN_SOURCE, plugin);
-  return { plugin, corpus: path.join(root, "corpus"), protectedFile: path.join(sentinel, ".env") };
+  return { plugin, files: path.join(root, "corpus", "files"), corpus: path.join(root, "corpus"), protectedFile: path.join(sentinel, ".env") };
 }
 
 function measurePluginStartup(plugin, root) {
@@ -143,7 +143,7 @@ function main() {
       const filtered = [];
       for (let run = 0; run < options.runs; run++) {
         startup.push(measurePluginStartup(fixture.plugin, fixtureRoot));
-        noMatch.push(measureScenario(fixture.plugin, fixtureRoot, "grep", { path: fixture.corpus }));
+        noMatch.push(measureScenario(fixture.plugin, fixtureRoot, "grep", { path: fixture.files }));
         earlyDeny.push(measureScenario(fixture.plugin, fixtureRoot, "glob", { path: fixture.protectedFile }));
         filtered.push(measureScenario(fixture.plugin, fixtureRoot, "grep", { path: fixture.corpus, include: "*.txt" }));
       }

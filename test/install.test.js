@@ -2811,6 +2811,8 @@ test("audit report handles missing log, invalid policy, and preexisting conflict
   runInstall(dir, ["--agents", "opencode", "--stacks", "node", "--git-hooks", "false", "--yes"]);
   assert(fs.readFileSync(path.join(security, "report.js"), "utf8") === "user-owned\n", "preexisting report must not be overwritten");
   assert(fs.existsSync(path.join(security, "report.js.new")), "conflict must produce .new");
+  // Run the shipped report, not the user's placeholder.
+  fs.copyFileSync(path.join(security, "report.js.new"), path.join(security, "report.js"));
   const cmd = (args) => spawnSync("node", [path.join(security, "report.js"), ...args], { cwd: dir, encoding: "utf8" });
   const missing = cmd(["--json"]);
   assert(missing.status === 0 && JSON.parse(missing.stdout).missingLog, "missing audit log must produce an empty report");
