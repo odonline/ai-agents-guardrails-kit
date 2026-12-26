@@ -22,6 +22,8 @@ console summary:
   installer already tells you which one applies to your specific run.
 - **[optional]** — purely a matter of taste/tuning, the defaults work.
 
+> **Claude Code:** se necesita v2.1.295 o posterior para que un hook caído o con timeout bloquee (`onFailure`).
+
 ## 1–2. Nothing to install — run the engine's test suite — [1: done, 2: recommended]
 
 There are no dependencies to install. The policy engine runs on Node and

@@ -50,5 +50,10 @@ test("T02 claude PreToolUse still denies from a subdirectory", () => {
   const r = hook(sub, cmd, { tool_name: "Bash", tool_input: { command: "rm -rf build" } }, { CLAUDE_PROJECT_DIR: d });
   assert(r.stdout.includes('"deny"'), `no deny; exit ${r.status}`);
 });
+test("T03 claude PreToolUse declares onFailure block", () => {
+  const d = project();
+  const h = json(path.join(d, ".claude/settings.json")).hooks.PreToolUse[0].hooks[0];
+  assert(h.onFailure === "block", `onFailure = ${h.onFailure}`);
+});
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
