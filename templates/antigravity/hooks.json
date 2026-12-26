@@ -30,7 +30,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node .agent-security/final_check.js",
+            "command": "node .agent-security/final_check.js --hook antigravity",
             "timeout": 300
           }
         ]

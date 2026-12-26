@@ -70,5 +70,12 @@ test("T04b antigravity matcher covers documented tool names", () => {
   const re = new RegExp(`^(${json(path.join(d, ".agents/hooks.json"))["security-gate"].PreToolUse[0].matcher})$`);
   for (const n of ["run_command", "write_file", "edit_file", "read_file"]) assert(re.test(n), `matcher misses ${n}`);
 });
+test("T05 antigravity Stop answers continue on failing checks", () => {
+  const d = project("antigravity", "node", { "package.json": '{"scripts":{"test":"exit 1"}}' });
+  const cmd = json(path.join(d, ".agents/hooks.json"))["security-gate"].Stop[0].hooks[0].command;
+  const r = hook(d, cmd, { executionNum: 1, fullyIdle: true, continuationActive: false, terminationReason: "NO_TOOL_CALL" });
+  let out = {}; try { out = JSON.parse(r.stdout.trim()); } catch (e) {}
+  assert(r.status === 0 && out.decision === "continue", `exit ${r.status}, decision ${out.decision}`);
+});
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

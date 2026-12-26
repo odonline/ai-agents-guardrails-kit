@@ -238,6 +238,10 @@ function runStopHook(harness, argv) {
   const alreadyContinued = Boolean(input.stop_hook_active || input.continuationActive);
   const block = code !== 0 && !alreadyContinued;
 
+  if (harness === "antigravity") {
+    console.log(JSON.stringify(block ? { decision: "continue", reason: report } : { decision: "stop" }));
+    return 0;
+  }
   if (harness === "vscode") {
     console.log(JSON.stringify(block
       ? { hookSpecificOutput: { hookEventName: "Stop", decision: "block", reason: report } }
