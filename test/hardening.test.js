@@ -77,5 +77,12 @@ test("T05 antigravity Stop answers continue on failing checks", () => {
   let out = {}; try { out = JSON.parse(r.stdout.trim()); } catch (e) {}
   assert(r.status === 0 && out.decision === "continue", `exit ${r.status}, decision ${out.decision}`);
 });
+test("T06 php gate blocks when phpunit fails", () => {
+  const d = project("claude-code", "php", { "composer.json": "{}" });
+  fs.mkdirSync(path.join(d, "vendor/bin"), { recursive: true });
+  fs.writeFileSync(path.join(d, "vendor/bin/phpunit"), "#!/bin/sh\nexit 1\n", { mode: 0o755 });
+  const r = spawnSync("node", [".agent-security/final_check.js"], { cwd: d, encoding: "utf8" });
+  assert(r.status !== 0, "gate passed with failing tests");
+});
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

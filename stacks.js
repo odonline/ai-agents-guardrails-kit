@@ -75,9 +75,9 @@ const STACKS = {
     markers: ["composer.json"],
     detect: (dir) => exists(dir, "composer.json"),
     checks: [
-      { name: "tests", command: '[ -x vendor/bin/phpunit ] && vendor/bin/phpunit || echo "phpunit not installed, skipping"' },
-      { name: "static-analysis", command: '[ -x vendor/bin/phpstan ] && vendor/bin/phpstan analyse || echo "phpstan not installed, skipping"' },
-      { name: "lint", command: '[ -x vendor/bin/phpcs ] && vendor/bin/phpcs --standard=PSR12 . || echo "phpcs not installed, skipping"' },
+      { name: "tests", command: 'if [ -x vendor/bin/phpunit ]; then vendor/bin/phpunit; else echo "phpunit not installed, skipping"; fi' },
+      { name: "static-analysis", command: 'if [ -x vendor/bin/phpstan ]; then vendor/bin/phpstan analyse; else echo "phpstan not installed, skipping"; fi' },
+      { name: "lint", command: 'if [ -x vendor/bin/phpcs ]; then vendor/bin/phpcs --standard=PSR12 .; else echo "phpcs not installed, skipping"; fi' },
     ],
     changedExtensions: [".php"],
     extraBlocked: [
@@ -136,8 +136,8 @@ const STACKS = {
       { pattern: `\\btwine${THEN}\\bupload\\b`, action: "ask", reason: "Publishing to PyPI requires approval." },
       { pattern: `\\bpip${THEN}\\binstall\\b.*--index-url\\b`, action: "ask", reason: "Installing from a non-default index requires approval." },
     ],
-    ci: { setupAction: "actions/setup-python@v5", withBlock: "python-version: '3.12'", install: "pip install -r requirements.txt --break-system-packages || true" },
-    gitlabCi: { image: "python:3.12-slim", install: "pip install -r requirements.txt --break-system-packages || true" },
+    ci: { setupAction: "actions/setup-python@v5", withBlock: "python-version: '3.12'", install: "if [ -f requirements.txt ]; then pip install -r requirements.txt --break-system-packages; fi" },
+    gitlabCi: { image: "python:3.12-slim", install: "if [ -f requirements.txt ]; then pip install -r requirements.txt --break-system-packages; fi" },
   },
 };
 

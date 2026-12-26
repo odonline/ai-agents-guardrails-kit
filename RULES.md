@@ -149,9 +149,9 @@ Detectado por: `composer.json`
 
 | Check | Comando |
 | --- | --- |
-| tests | `[ -x vendor/bin/phpunit ] && vendor/bin/phpunit \|\| echo "phpunit not installed, skipping"` |
-| static-analysis | `[ -x vendor/bin/phpstan ] && vendor/bin/phpstan analyse \|\| echo "phpstan not installed, skipping"` |
-| lint | `[ -x vendor/bin/phpcs ] && vendor/bin/phpcs --standard=PSR12 . \|\| echo "phpcs not installed, skipping"` |
+| tests | `if [ -x vendor/bin/phpunit ]; then vendor/bin/phpunit; else echo "phpunit not installed, skipping"; fi` |
+| static-analysis | `if [ -x vendor/bin/phpstan ]; then vendor/bin/phpstan analyse; else echo "phpstan not installed, skipping"; fi` |
+| lint | `if [ -x vendor/bin/phpcs ]; then vendor/bin/phpcs --standard=PSR12 .; else echo "phpcs not installed, skipping"; fi` |
 
 **Extensiones que disparan el gate:** `.php`
 
