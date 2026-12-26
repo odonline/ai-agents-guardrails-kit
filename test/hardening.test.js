@@ -1,0 +1,54 @@
+#!/usr/bin/env node
+const { execFileSync, spawnSync } = require("child_process");
+const fs = require("fs"), os = require("os"), path = require("path");
+const KIT_ROOT = process.env.KIT_ROOT || path.join(__dirname, "..");
+let pass = 0, fail = 0;
+function test(name, fn) {
+  try { fn(); pass++; console.log(`  ok - ${name}`); }
+  catch (e) { fail++; console.log(`  FAIL - ${name}\n    ${e.message.split("\n")[0]}`); }
+}
+function assert(c, m) { if (!c) throw new Error(m || "assertion failed"); }
+function project(agents = "claude-code", stack = "node", files = { "package.json": "{}" }) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "gr-"));
+  for (const [f, c] of Object.entries(files)) fs.writeFileSync(path.join(dir, f), c);
+  execFileSync("git", ["init", "-q"], { cwd: dir });
+  execFileSync("node", [path.join(KIT_ROOT, "install.js"), "--target", dir, "--agents", agents,
+    "--stacks", stack, "--git-hooks", "true", "--ci", "github", "--yes"], { stdio: "pipe" });
+  return dir;
+}
+function decide(dir, tool, input) {
+  const engine = require(path.join(dir, ".agent-security", "policy_engine.js"));
+  return engine.evaluate(tool, input, dir).action;
+}
+const sh = (dir, command) => decide(dir, "Bash", { command });
+function hook(cwd, command, payload, env = {}) {
+  return spawnSync(command, { cwd, shell: true, input: JSON.stringify(payload), encoding: "utf8",
+    env: { ...process.env, ...env } });
+}
+const json = (p) => JSON.parse(fs.readFileSync(p, "utf8"));
+
+test("T01 claude Stop hook blocks with exit 2 when a check fails", () => {
+  const d = project("claude-code", "node", { "package.json": '{"scripts":{"test":"exit 1"}}' });
+  const cmd = json(path.join(d, ".claude/settings.json")).hooks.Stop[0].hooks[0].command;
+  const r = hook(d, cmd, { hook_event_name: "Stop", stop_hook_active: false }, { CLAUDE_PROJECT_DIR: d });
+  assert(r.status === 2, `exit ${r.status}, expected 2`);
+});
+test("T01b vscode Stop hook answers block on failing checks", () => {
+  const d = project("vscode-codex", "node", { "package.json": '{"scripts":{"test":"exit 1"}}' });
+  const cmd = json(path.join(d, ".github/hooks/security.json")).hooks.Stop[0].command;
+  const r = hook(d, cmd, { hook_event_name: "Stop", stop_hook_active: false });
+  assert(r.stdout.includes('"block"'), `no block: ${r.stdout.trim()}`);
+});
+test("T01c Stop hook releases the agent on the second attempt", () => {
+  const d = project("claude-code", "node", { "package.json": '{"scripts":{"test":"exit 1"}}' });
+  const r = hook(d, "node .agent-security/final_check.js --hook claude", { stop_hook_active: true });
+  assert(r.status === 0 && r.stdout.includes("systemMessage"), `exit ${r.status}`);
+});
+test("T02 claude PreToolUse still denies from a subdirectory", () => {
+  const d = project(); const sub = path.join(d, "sub"); fs.mkdirSync(sub);
+  const cmd = json(path.join(d, ".claude/settings.json")).hooks.PreToolUse[0].hooks[0].command;
+  const r = hook(sub, cmd, { tool_name: "Bash", tool_input: { command: "rm -rf build" } }, { CLAUDE_PROJECT_DIR: d });
+  assert(r.stdout.includes('"deny"'), `no deny; exit ${r.status}`);
+});
+console.log(`\n${pass} passed, ${fail} failed`);
+process.exit(fail ? 1 : 0);

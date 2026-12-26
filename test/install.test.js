@@ -809,7 +809,7 @@ test("every harness's installed hook config invokes node, never python (G13)", (
     assert(!/python/i.test(raw), `${agent}: hook config still mentions python`);
     assert(!/\.py\b/.test(raw), `${agent}: hook config still points at a .py file`);
 
-    const commands = [...raw.matchAll(/"command":\s*"([^"]+)"/g)].map((m) => m[1]);
+    const commands = [...raw.matchAll(/"command":\s*"((?:\\.|[^"\\])+)"/g)].map((m) => JSON.parse(`"${m[1]}"`));
     assert(commands.length >= 3, `${agent}: expected PreToolUse/PostToolUse/Stop commands`);
     for (const c of commands) {
       assert(c.startsWith("node "), `${agent}: command does not run node: ${c}`);
@@ -817,7 +817,10 @@ test("every harness's installed hook config invokes node, never python (G13)", (
     // Every referenced script must actually have been installed — a config
     // pointing at a file the installer never copied is the same silent failure.
     for (const c of commands) {
-      const script = c.split(/\s+/)[1];
+      // Either `node <script> ...` or the `node -e "<launcher>"` form, which
+      // names its script as the only quoted '*.js' literal.
+      const launched = c.match(/'([^']+\.js)'/);
+      const script = launched ? launched[1] : c.split(/\s+/)[1].replace(/"/g, "");
       assert(exists(dir, script), `${agent}: config references ${script}, which was not installed`);
     }
     assert(exists(dir, cfg.adapter), `${agent}: adapter not installed at ${cfg.adapter}`);

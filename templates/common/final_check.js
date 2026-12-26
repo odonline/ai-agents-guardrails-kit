@@ -132,7 +132,7 @@ function writeReport(report) {
   }
 }
 
-function main(argv) {
+function main(argv, print = console.log) {
   const light = argv.includes("--post-tool-use");
 
   let required = [];
@@ -150,7 +150,7 @@ function main(argv) {
         reason: `Completion denied: could not read the policy. ${why}`,
       };
       writeReport(report);
-      console.log(JSON.stringify(report));
+      print(JSON.stringify(report));
       return 1;
     }
   }
@@ -168,7 +168,7 @@ function main(argv) {
         "has something to call. The real gate is this script with no flag, at Stop.",
     };
     writeReport(report);
-    console.log(JSON.stringify(report));
+    print(JSON.stringify(report));
     return 0;
   }
 
@@ -183,7 +183,7 @@ function main(argv) {
         "until then this gate approves everything.",
     };
     writeReport(report);
-    console.log(JSON.stringify(report));
+    print(JSON.stringify(report));
     return 0;
   }
 
@@ -213,12 +213,52 @@ function main(argv) {
   }
 
   writeReport(report);
-  console.log(JSON.stringify(report));
+  print(JSON.stringify(report));
   return allOk ? 0 : 1;
 }
 
-if (require.main === module) {
-  process.exit(main(process.argv.slice(2)));
+/**
+ * Run the gate as a harness Stop hook. Each harness signals "do not stop" in its
+ * own way; a plain exit 1 blocks none of them.
+ *
+ * Blocks once: when the harness says this turn was already continued by a Stop
+ * hook, the agent is released (the report still says `blocked`, and CI is the
+ * authority). Without that, an unfixable check loops forever.
+ */
+function runStopHook(harness, argv) {
+  let input = {};
+  try {
+    input = JSON.parse(fs.readFileSync(0, "utf8")) || {};
+  } catch (e) {
+    /* no usable input: treat as a first attempt, so the gate still blocks */
+  }
+
+  let report = "";
+  const code = main(argv, (line) => { report = line; });
+  const alreadyContinued = Boolean(input.stop_hook_active || input.continuationActive);
+  const block = code !== 0 && !alreadyContinued;
+
+  if (harness === "vscode") {
+    console.log(JSON.stringify(block
+      ? { hookSpecificOutput: { hookEventName: "Stop", decision: "block", reason: report } }
+      : {}));
+    return 0;
+  }
+  if (block) {
+    process.stderr.write(report + "\n");
+    return 2;
+  }
+  console.log(code === 0
+    ? report
+    : JSON.stringify({ systemMessage: `Completion gate still failing, releasing the agent: ${report}` }));
+  return 0;
 }
 
-module.exports = { main, runCheck, timestamp };
+if (require.main === module) {
+  const argv = process.argv.slice(2);
+  const at = argv.indexOf("--hook");
+  // exitCode, not exit(): exit() can cut off piped stdout/stderr.
+  process.exitCode = at === -1 ? main(argv) : runStopHook(argv[at + 1], argv);
+}
+
+module.exports = { main, runStopHook, runCheck, timestamp };
