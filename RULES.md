@@ -79,6 +79,14 @@ Aplican siempre, sin importar el stack detectado.
 
 | Patrón | Acción | Motivo |
 | --- | --- | --- |
+| `\.agent-security[/\\](toggle\|uninstall)\.js\b` | 🔴 deny | Turning the guardrails off is a human action. |
+| `\b(toggle\|uninstall)\.js[^;&\|\n]*?--(disable\|yes)\b` | 🔴 deny | Turning the guardrails off is a human action. |
+| `\b(install\.js\|install-guardrails)[^;&\|\n]*?--(disable\|uninstall)\b` | 🔴 deny | Turning the guardrails off is a human action. |
+| `\bgit[^;&\|\n]*?-c\s*core\.hooksPath=` | 🔴 deny | Overriding git hooks is not permitted. |
+| `\bgit[^;&\|\n]*?\bconfig\b[^;&\|\n]*?core\.hooksPath (?!\d?>)[^\s;&\|]` | 🔴 deny | Changing git hooks is not permitted. |
+| `\bgit[^;&\|\n]*?\bconfig\b[^;&\|\n]*?--unset(-all)?[^;&\|\n]*?core\.hooksPath` | 🔴 deny | Changing git hooks is not permitted. |
+| `\bHUSKY=0\b` | 🔴 deny | Hook bypass is not permitted. |
+| `\bgit[^;&\|\n]*?\bcommit\b(?:"[^"]*"\|'[^']*'\|[^;&\|\n"'])*?\s-[a-z]*n[a-z]*(?=\s\|$)` | 🔴 deny | Hook bypass is not permitted. |
 | `\bgit[^;&\|\n]*?\bpush[^;&\|\n]*?(--force\|-f\|--force-with-lease)\b` | 🔴 deny | Force push blocked. |
 | `\bgit[^;&\|\n]*?\bpush\b` | 🟡 ask | Pushing changes requires explicit human approval. |
 | `\bgit[^;&\|\n]*?\b(reset[^;&\|\n]*?--hard\|clean[^;&\|\n]*?-[a-zA-Z]*f\|branch[^;&\|\n]*?(-D\b\|--delete[^;&\|\n]*?--force\b))` | 🔴 deny | Destructive Git operation blocked. |

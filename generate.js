@@ -16,6 +16,15 @@ const CORE_PROTECTED_PATHS = [
 // `\s+` that used to sit between a program and its subcommand — see its
 // definition in stacks.js for why every one of those was bypassable.
 const CORE_BLOCKED_COMMANDS = [
+  // An agent must not switch off the controls that bind it.
+  { pattern: "\\.agent-security[/\\\\](toggle|uninstall)\\.js\\b", action: "deny", reason: "Turning the guardrails off is a human action." },
+  { pattern: `\\b(toggle|uninstall)\\.js${THEN}--(disable|yes)\\b`, action: "deny", reason: "Turning the guardrails off is a human action." },
+  { pattern: `\\b(install\\.js|install-guardrails)${THEN}--(disable|uninstall)\\b`, action: "deny", reason: "Turning the guardrails off is a human action." },
+  { pattern: `\\bgit${THEN}-c\\s*core\\.hooksPath=`, action: "deny", reason: "Overriding git hooks is not permitted." },
+  { pattern: `\\bgit${THEN}\\bconfig\\b${THEN}core\\.hooksPath (?!\\d?>)[^\\s;&|]`, action: "deny", reason: "Changing git hooks is not permitted." },
+  { pattern: `\\bgit${THEN}\\bconfig\\b${THEN}--unset(-all)?${THEN}core\\.hooksPath`, action: "deny", reason: "Changing git hooks is not permitted." },
+  { pattern: "\\bHUSKY=0\\b", action: "deny", reason: "Hook bypass is not permitted." },
+  { pattern: `\\bgit${THEN}\\bcommit\\b(?:"[^"]*"|'[^']*'|[^;&|\\n"'])*?\\s-[a-z]*n[a-z]*(?=\\s|$)`, action: "deny", reason: "Hook bypass is not permitted." },
   { pattern: `\\bgit${THEN}\\bpush${THEN}(--force|-f|--force-with-lease)\\b`, action: "deny", reason: "Force push blocked." },
   { pattern: `\\bgit${THEN}\\bpush\\b`, action: "ask", reason: "Pushing changes requires explicit human approval." },
   // `clean` takes bundled short flags, and the old `clean\s+-f\b` required `f`

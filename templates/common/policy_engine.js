@@ -66,6 +66,16 @@ const GUARDRAIL_INFRA_PATTERNS = [
   ".github/hooks/**",
   ".husky/**",
   ".github/workflows/**",
+  // The directories themselves: without these, `rm -r .claude` matches nothing.
+  ".agent-security",
+  ".claude",
+  ".agents",
+  ".github",
+  ".husky",
+  ".codex",
+  ".codex/**",
+  ".gitlab-ci.yml",
+  ".vscode/settings.json",
   ...KNOWN_IGNORE_FILES,
 ];
 
@@ -149,6 +159,9 @@ const MUTATING_SHELL = [
   [/(^|[\s;&|(])(sed|perl|ruby|python3?)\s+[^|;&]*-i\b/, "in-place edit"],
   [/(^|[\s;&|(])(patch|git\s+apply)\b/, "patch"],
   [/(^|[\s;&|(])git\s+(rm|checkout|restore)\b/, "git"],
+  // `cd .agent-security && echo > policy.yaml`: the redirect target alone does
+  // not look like guardrail config once the shell has moved inside it.
+  [/(^|[\s;&|(])(cd|pushd)\s+\S*\.(claude|agent-security|husky|agents|codex|github)\b[\s\S]*(?<![0-9&])>/, "redirect after cd"],
 ];
 
 /**

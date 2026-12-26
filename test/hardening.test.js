@@ -84,5 +84,22 @@ test("T06 php gate blocks when phpunit fails", () => {
   const r = spawnSync("node", [".agent-security/final_check.js"], { cwd: d, encoding: "utf8" });
   assert(r.status !== 0, "gate passed with failing tests");
 });
+test("T07 agent cannot disable its own guardrails", () => {
+  const d = project();
+  const bad = ["rm -r .claude", "mv .claude /tmp/c", "cd .agent-security && rm policy.yaml",
+    "cd .agent-security && echo > policy.yaml", "node .agent-security/toggle.js --disable --yes",
+    "node .agent-security/uninstall.js --yes", "git config core.hooksPath /dev/null",
+    "git -c core.hooksPath=/dev/null commit -m x", "HUSKY=0 git commit -m x", "git commit -n -m x"]
+    .filter((c) => sh(d, c) !== "deny");
+  assert(!bad.length, `not denied: ${bad.join(" | ")}`);
+  assert(decide(d, "Write", { file_path: ".gitlab-ci.yml" }) === "deny", ".gitlab-ci.yml writable");
+  assert(sh(d, "tail .agent-security/audit.log") !== "deny", "read became deny");
+});
+test("T07b reading guardrail directories is still possible", () => {
+  const d = project();
+  for (const c of ["ls .claude", "git config --get core.hooksPath", "cd .agent-security && tail audit.log 2>/dev/null",
+    "git commit -m 'fix: add -n flag'", "git commit --amend --no-edit"])
+    assert(sh(d, c) !== "deny", `false positive: ${c}`);
+});
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
