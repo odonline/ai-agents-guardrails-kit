@@ -55,5 +55,20 @@ test("T03 claude PreToolUse declares onFailure block", () => {
   const h = json(path.join(d, ".claude/settings.json")).hooks.PreToolUse[0].hooks[0];
   assert(h.onFailure === "block", `onFailure = ${h.onFailure}`);
 });
+test("T04 antigravity denies real payloads", () => {
+  const d = project("antigravity");
+  for (const toolCall of [
+    { name: "run_command", args: { CommandLine: "rm -rf build" } },
+    { name: "write_file", args: { Path: path.join(d, ".agent-security/policy.yaml") } },
+    { name: "read_file", args: { Path: path.join(d, ".env") } }]) {
+    const r = hook(d, "node .agents/scripts/pretooluse.js", { toolCall });
+    assert(JSON.parse(r.stdout).decision === "deny", `${toolCall.name} -> ${r.stdout.trim()}`);
+  }
+});
+test("T04b antigravity matcher covers documented tool names", () => {
+  const d = project("antigravity");
+  const re = new RegExp(`^(${json(path.join(d, ".agents/hooks.json"))["security-gate"].PreToolUse[0].matcher})$`);
+  for (const n of ["run_command", "write_file", "edit_file", "read_file"]) assert(re.test(n), `matcher misses ${n}`);
+});
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
