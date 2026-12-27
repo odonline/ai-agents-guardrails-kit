@@ -621,6 +621,25 @@ const SHELL_METACHARS = /[|&;()<>]/;
 const QUOTED_OR_WORD = /'[^']*'|"[^"]*"|\S+/g;
 
 /**
+ * The files a glob token would expand to, plus the token itself. Only the last
+ * path segment is expanded; like the shell, `*` skips dotfiles.
+ */
+function expandGlob(token, workspaceRoot) {
+  if (!/[*?[]/.test(token)) return [token];
+  const dir = path.dirname(token);
+  const base = path.basename(token);
+  try {
+    const re = fnmatchToRegExp(base);
+    const names = fs.readdirSync(path.resolve(String(workspaceRoot), expandHome(dir)));
+    return [token, ...names
+      .filter((n) => (base.startsWith(".") || !n.startsWith(".")) && re.test(n))
+      .map((n) => path.join(dir, n))];
+  } catch (e) {
+    return [token];
+  }
+}
+
+/**
  * Tokenize a command and check every path-looking token against `patterns`.
  *
  * Best-effort by construction: split on shell metacharacters, then pull quoted
@@ -642,18 +661,21 @@ function commandTouches(command, workspaceRoot, patterns, matcher) {
     if (!clause) continue;
     const tokens = clause.match(QUOTED_OR_WORD) || [];
     for (const rawToken of tokens) {
-      const token = rawToken.replace(/^['"]+|['"]+$/g, "");
-      if (!token || token.startsWith("-")) continue;
+      // Drop every quote (`.e""nv` is `.env` to the shell) and curl's `@file`.
+      const word = rawToken.replace(/['"]/g, "").replace(/^(?:[^=@\s]*=)?@(?=.)/, "");
+      if (!word || word.startsWith("-")) continue;
       // Only tokens that could plausibly be a path are worth resolving.
-      if (!token.includes("/") && !token.includes(".") && !token.startsWith("~")) continue;
+      if (!/[/.*?[]/.test(word) && !word.startsWith("~")) continue;
 
-      const resolved = resolvePath(token, workspaceRoot);
-      if (resolved === null) continue;
+      for (const token of expandGlob(word, workspaceRoot)) {
+        const resolved = resolvePath(token, workspaceRoot);
+        if (resolved === null) continue;
 
-      const matched = matcher === "protected"
-        ? matchAnyProtected(resolved, workspaceRoot, patterns)
-        : matchProtectedPath(resolved, workspaceRoot, patterns);
-      if (matched) return { resolved: toPosix(resolved), matched };
+        const matched = matcher === "protected"
+          ? matchAnyProtected(resolved, workspaceRoot, patterns)
+          : matchProtectedPath(resolved, workspaceRoot, patterns);
+        if (matched) return { resolved: toPosix(resolved), matched };
+      }
     }
   }
   return null;
