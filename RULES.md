@@ -79,6 +79,18 @@ Aplican siempre, sin importar el stack detectado.
 
 | Patrón | Acción | Motivo |
 | --- | --- | --- |
+| `\brm\b(?=[^;&\|\n]*\s(-[a-z]*r[a-z]*\|--recursive)(\s\|$))(?=[^;&\|\n]*\s(-[a-z]*f[a-z]*\|--force)(\s\|$))` | 🔴 deny | Recursive forced deletion blocked. |
+| `\bfind\b[^;&\|\n]*\s-delete\b` | 🔴 deny | Bulk deletion blocked. |
+| `\bfind\b[^;&\|\n]*\s-exec(dir)?[^;&\|\n]*?\brm\b` | 🔴 deny | Bulk deletion blocked. |
+| `\bgit[^;&\|\n]*?\bpush\b[^;&\|\n]*\s\+[^\s]` | 🔴 deny | Force push blocked. |
+| `\bgit[^;&\|\n]*?\bcheckout\b[^;&\|\n]*?\s(--\s\|\.(?=\s\|$))` | 🟡 ask | Discarding local changes requires approval. |
+| `\bgit[^;&\|\n]*?\brestore\b(?![^;&\|\n]*--staged)` | 🟡 ask | Discarding local changes requires approval. |
+| `\bgit[^;&\|\n]*?\brestore\b[^;&\|\n]*?(--worktree\|\s-W\b)` | 🟡 ask | Discarding local changes requires approval. |
+| `\b(curl\|wget)\b[^\n]*\\|\s*(sudo\s[^\|]*?)?\b(sh\|bash\|zsh)\b` | 🔴 deny | Remote script execution blocked. |
+| `\b(sh\|bash\|zsh\|source)\s[^;&\|\n]*<\(\s*(curl\|wget)\b` | 🔴 deny | Remote script execution blocked. |
+| `\bterraform[^;&\|\n]*?\b(destroy\|apply[^;&\|\n]*?-destroy)\b` | 🟡 ask | Destroying infrastructure requires approval. |
+| `\bkubectl[^;&\|\n]*?\bdelete\b` | 🟡 ask | Deleting cluster resources requires approval. |
+| `\bdd\b[^;&\|\n]*\bof=/dev/(?!null\b)` | 🔴 deny | Writing to a device is blocked. |
 | `\.agent-security[/\\](toggle\|uninstall)\.js\b` | 🔴 deny | Turning the guardrails off is a human action. |
 | `\b(toggle\|uninstall)\.js[^;&\|\n]*?--(disable\|yes)\b` | 🔴 deny | Turning the guardrails off is a human action. |
 | `\b(install\.js\|install-guardrails)[^;&\|\n]*?--(disable\|uninstall)\b` | 🔴 deny | Turning the guardrails off is a human action. |

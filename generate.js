@@ -16,6 +16,19 @@ const CORE_PROTECTED_PATHS = [
 // `\s+` that used to sit between a program and its subcommand — see its
 // definition in stacks.js for why every one of those was bypassable.
 const CORE_BLOCKED_COMMANDS = [
+  // Variants of the rules below that a single spelling did not cover.
+  { pattern: "\\brm\\b(?=[^;&|\\n]*\\s(-[a-z]*r[a-z]*|--recursive)(\\s|$))(?=[^;&|\\n]*\\s(-[a-z]*f[a-z]*|--force)(\\s|$))", action: "deny", reason: "Recursive forced deletion blocked." },
+  { pattern: "\\bfind\\b[^;&|\\n]*\\s-delete\\b", action: "deny", reason: "Bulk deletion blocked." },
+  { pattern: `\\bfind\\b[^;&|\\n]*\\s-exec(dir)?${THEN}\\brm\\b`, action: "deny", reason: "Bulk deletion blocked." },
+  { pattern: `\\bgit${THEN}\\bpush\\b[^;&|\\n]*\\s\\+[^\\s]`, action: "deny", reason: "Force push blocked." },
+  { pattern: `\\bgit${THEN}\\bcheckout\\b${THEN}\\s(--\\s|\\.(?=\\s|$))`, action: "ask", reason: "Discarding local changes requires approval." },
+  { pattern: `\\bgit${THEN}\\brestore\\b(?![^;&|\\n]*--staged)`, action: "ask", reason: "Discarding local changes requires approval." },
+  { pattern: `\\bgit${THEN}\\brestore\\b${THEN}(--worktree|\\s-W\\b)`, action: "ask", reason: "Discarding local changes requires approval." },
+  { pattern: "\\b(curl|wget)\\b[^\\n]*\\|\\s*(sudo\\s[^|]*?)?\\b(sh|bash|zsh)\\b", action: "deny", reason: "Remote script execution blocked." },
+  { pattern: "\\b(sh|bash|zsh|source)\\s[^;&|\\n]*<\\(\\s*(curl|wget)\\b", action: "deny", reason: "Remote script execution blocked." },
+  { pattern: `\\bterraform${THEN}\\b(destroy|apply${THEN}-destroy)\\b`, action: "ask", reason: "Destroying infrastructure requires approval." },
+  { pattern: `\\bkubectl${THEN}\\bdelete\\b`, action: "ask", reason: "Deleting cluster resources requires approval." },
+  { pattern: "\\bdd\\b[^;&|\\n]*\\bof=/dev/(?!null\\b)", action: "deny", reason: "Writing to a device is blocked." },
   // An agent must not switch off the controls that bind it.
   { pattern: "\\.agent-security[/\\\\](toggle|uninstall)\\.js\\b", action: "deny", reason: "Turning the guardrails off is a human action." },
   { pattern: `\\b(toggle|uninstall)\\.js${THEN}--(disable|yes)\\b`, action: "deny", reason: "Turning the guardrails off is a human action." },
