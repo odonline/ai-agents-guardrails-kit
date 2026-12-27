@@ -3,7 +3,7 @@
   "security-gate": {
     "PreToolUse": [
       {
-        "matcher": "run_command|write_file|edit_file|read_file|write_to_file|replace_file_content|multi_replace_file_content|schedule|invoke_subagent|define_subagent|ask_permission",
+        "matcher": "run_command|call_mcp_tool|write_file|edit_file|read_file|write_to_file|replace_file_content|multi_replace_file_content|schedule|invoke_subagent|define_subagent|ask_permission",
         "hooks": [
           {
             "type": "command",

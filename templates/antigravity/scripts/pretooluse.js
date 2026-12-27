@@ -143,13 +143,20 @@ function main() {
   // auto-approving mode it is approved with no prompt. Without the mode on the
   // line, "asked and a human said yes" and "asked and the mode said yes" look
   // identical after the fact.
+  let name = toolName;
+  let input = toolInput;
+  if (rawToolName === "call_mcp_tool") {
+    name = `mcp__${toolInput.ServerName}__${toolInput.ToolName}`;
+    input = { arguments: toolInput.Arguments };
+  }
+
   // A mapped tool whose target we cannot read is a tool we cannot judge (G2).
   const needs = { Bash: "command", Write: "file_path", Edit: "file_path", Read: "file_path" }[toolName];
   if (needs && !toolInput[needs] && !toolInput.path) {
     denyAndExit(`Guardrail could not find '${needs}' in ${rawToolName} arguments; defaulting to deny.`);
   }
 
-  const decision = engine.evaluateFromDict(toolName, toolInput, payload);
+  const decision = engine.evaluateFromDict(name, input, payload);
   emit(decision.action, decision.reason);
   process.exit(0);
 }

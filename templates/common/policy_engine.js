@@ -785,7 +785,53 @@ function audit(decision, workspaceRoot, context) {
 // ── entrypoint ───────────────────────────────────────────────────────────
 
 function firstPath(toolInput) {
-  return toolInput.file_path || toolInput.path || toolInput.filePath || "";
+  return toolInput.file_path || toolInput.path || toolInput.filePath || toolInput.notebook_path || "";
+}
+
+function stringValues(value, out = [], depth = 0) {
+  if (typeof value === "string") out.push(value);
+  else if (value && typeof value === "object" && depth < 8) {
+    for (const v of Object.values(value)) stringValues(v, out, depth + 1);
+  }
+  return out;
+}
+
+/**
+ * MCP tools have arbitrary names and argument shapes, so we cannot tell a read
+ * from a write. Known-bad content is judged by the usual rules; everything else
+ * asks a human.
+ */
+function evaluateMcp(toolName, input, root, pol) {
+  let ask = null;
+  for (const value of stringValues(input)) {
+    const rule = matchBlockedCommand(value, pol);
+    if (rule && rule.action === "deny") {
+      return new Decision("deny", rule.reason, { matchedRule: rule.pattern, toolName });
+    }
+    if (rule && rule.action === "ask") ask = rule;
+    if (!value || /\s/.test(value)) continue;
+    const resolved = resolvePath(value, root);
+    if (resolved === null) continue;
+    const matched = matchAnyProtected(resolved, root, pol.protected_paths || []) ||
+      matchProtectedPath(resolved, root, GUARDRAIL_INFRA_PATTERNS);
+    if (matched) {
+      return new Decision("deny", `MCP argument matches protected pattern ${matched}.`, { toolName });
+    }
+  }
+  return new Decision("ask", ask ? ask.reason : "MCP tool calls require human approval.", { toolName });
+}
+
+/** The protected pattern a Grep `glob` argument would reach, or null. */
+function matchGlobArgument(input, root, pol) {
+  const base = String(input.path || ".");
+  const glob = String(input.glob);
+  const candidates = [glob, glob.replace(/\*+$/, ""), ...expandGlob(path.join(base, glob), root)];
+  for (const candidate of candidates) {
+    const resolved = resolvePath(candidate, root);
+    const matched = resolved && matchAnyProtected(resolved, root, pol.protected_paths || []);
+    if (matched) return matched;
+  }
+  return null;
 }
 
 /**
@@ -826,9 +872,20 @@ function evaluate(toolName, toolInput, workspaceRoot, policy, context) {
     }
   }
 
+  if (String(toolName).startsWith("mcp__")) {
+    return finish(evaluateMcp(toolName, input, root, pol));
+  }
+  if (toolName === "Grep" && input.glob) {
+    const matched = matchGlobArgument(input, root, pol);
+    if (matched) {
+      return finish(new Decision("deny", `Grep glob reaches protected pattern from ${matched}.`,
+        { matchedRule: matched, toolName }));
+    }
+  }
+
   // --- 1. structured file-tool calls ---
   const hasPathKey =
-    FILE_TOOLS.has(toolName) || "path" in input || "file_path" in input || "filePath" in input;
+    FILE_TOOLS.has(toolName) || "path" in input || "file_path" in input || "filePath" in input || "notebook_path" in input;
 
   if (hasPathKey) {
     const rawPath = firstPath(input);
