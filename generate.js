@@ -185,7 +185,10 @@ function buildCiWorkflow(selectedStackKeys) {
   const stacks = selectedStackKeys.map((k) => STACKS[k]).filter(Boolean);
   const setupSteps = stacks
     .map(
-      (s) => `      - uses: ${s.ci.setupAction}
+      // Node is already set up above for the policy engine.
+      (s) => s.ci.setupAction === "actions/setup-node@v4"
+        ? `      - name: Install deps (${s.label})\n        run: ${s.ci.install}`
+        : `      - uses: ${s.ci.setupAction}
         with:
           ${s.ci.withBlock}
       - name: Install deps (${s.label})
