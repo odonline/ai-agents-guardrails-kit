@@ -1,0 +1,17 @@
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "^(Bash|apply_patch|mcp__.*)$",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node -e \"const p=require('path'),f=require('fs');let d=process.cwd();const h=()=>p.join(d,'.codex','hooks','pretooluse.js');while(!f.existsSync(h())&&p.dirname(d)!==d)d=p.dirname(d);require(h())\"",
+            "timeout": 5,
+            "onFailure": "block"
+          }
+        ]
+      }
+    ]
+  }
+}

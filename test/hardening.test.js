@@ -142,5 +142,62 @@ test("T14b gate reports skipped, not ok, when there are no tests", () => {
   const r = spawnSync("node", [".agent-security/final_check.js"], { cwd: d, encoding: "utf8" });
   assert(r.status === 0 && r.stdout.includes('"status":"skipped"'), r.stdout.trim());
 });
+test("T11 codex install writes .codex/hooks.json and never emits ask", () => {
+  const d = project("vscode-codex");
+  assert(fs.existsSync(path.join(d, ".codex/hooks.json")), ".codex/hooks.json missing");
+  const r = hook(d, "node .codex/hooks/pretooluse.js", { tool_name: "Bash", tool_input: { command: "git push" } });
+  assert(r.status === 2 || r.stdout.includes('"deny"'), `ask leaked: ${r.stdout.trim()}`);
+});
+test("T11b codex apply_patch cannot edit guardrail files", () => {
+  const d = project("vscode-codex");
+  const command = "*** Begin Patch\n*** Update File: .agent-security/policy.yaml\n@@\n-a\n+b\n*** End Patch";
+  const r = hook(d, "node .codex/hooks/pretooluse.js", { tool_name: "apply_patch", tool_input: { command } });
+  assert(r.status === 2, `exit ${r.status}`);
+});
+
+const codexHook = (d) => json(path.join(d, ".codex/hooks.json")).hooks.PreToolUse[0].hooks[0];
+test("T11c codex hook declares onFailure block", () => {
+  const h = codexHook(project("vscode-codex"));
+  assert(h.onFailure === "block", `onFailure = ${h.onFailure}`);
+});
+test("T11d codex hook command works from a subdirectory without git", () => {
+  const d = project("vscode-codex");
+  const sub = path.join(d, "a", "b");
+  fs.mkdirSync(sub, { recursive: true });
+  const cmd = codexHook(d).command;
+  const denied = hook(sub, cmd, { tool_name: "Bash", tool_input: { command: "rm -rf build" } });
+  assert(denied.status === 2, `deny: exit ${denied.status}`);
+  const allowed = hook(sub, cmd, { tool_name: "Bash", tool_input: { command: "ls" } });
+  assert(allowed.status === 0, `allow: exit ${allowed.status} ${allowed.stderr}`);
+});
+test("T11e agent cannot plant a nested .codex hook", () => {
+  const d = project("vscode-codex");
+  for (const file_path of ["a/.codex/hooks/pretooluse.js", path.join(d, "a/.codex/hooks.json")]) {
+    const command = `*** Begin Patch\n*** Add File: ${file_path}\n+x\n*** End Patch`;
+    const r = hook(d, "node .codex/hooks/pretooluse.js", { tool_name: "apply_patch", tool_input: { command } });
+    assert(r.status === 2, `${file_path}: exit ${r.status}`);
+  }
+});
+
+const codexMcp = (d, tool, args) =>
+  hook(d, "node .codex/hooks/pretooluse.js", { tool_name: tool, tool_input: args }).status;
+test("T11f codex allows MCP calls that no rule matches", () => {
+  const d = project("vscode-codex");
+  const code = codexMcp(d, "mcp__db__query", { sql: "SELECT 1" });
+  assert(code === 0, `exit ${code}`);
+});
+test("T11g codex blocks MCP calls that a rule or protected path matches", () => {
+  const d = project("vscode-codex");
+  const cases = {
+    "deny rule": { command: "rm -rf build" },
+    "ask rule": { command: "git push" },
+    "secret file": { path: ".env" },
+    "guardrail file": { path: ".agent-security/policy.yaml" },
+  };
+  for (const [label, args] of Object.entries(cases)) {
+    const code = codexMcp(d, "mcp__x__y", args);
+    assert(code === 2, `${label}: exit ${code}`);
+  }
+});
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

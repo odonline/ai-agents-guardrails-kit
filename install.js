@@ -36,6 +36,9 @@ const AGENTS = {
     files: [
       { src: "vscode-codex/hooks/security.json", dest: ".github/hooks/security.json" },
       { src: "vscode-codex/hooks/pretooluse.js", dest: ".github/hooks/pretooluse.js" },
+      // Codex reads .codex/, not .github/hooks/.
+      { src: "codex/hooks.json", dest: ".codex/hooks.json" },
+      { src: "codex/hooks/pretooluse.js", dest: ".codex/hooks/pretooluse.js" },
     ],
   },
   antigravity: {

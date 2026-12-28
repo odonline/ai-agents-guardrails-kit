@@ -822,7 +822,9 @@ function evaluateMcp(toolName, input, root, pol) {
       return new Decision("deny", `MCP argument matches protected pattern ${matched}.`, { toolName });
     }
   }
-  return new Decision("ask", ask ? ask.reason : "MCP tool calls require human approval.", { toolName });
+  // `mcpDefault` marks the fallback ask (no rule matched) so an adapter can tell it apart.
+  return new Decision("ask", ask ? ask.reason : "MCP tool calls require human approval.",
+    { toolName, details: { mcpDefault: !ask } });
 }
 
 /** The protected pattern a Grep `glob` argument would reach, or null. */
