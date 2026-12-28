@@ -133,5 +133,14 @@ test("T10b antigravity MCP calls reach the engine", () => {
     { toolCall: { name: "call_mcp_tool", args: { ServerName: "db", ToolName: "query", Arguments: { sql: "DROP TABLE users" } } } });
   assert(JSON.parse(r.stdout).decision === "deny", r.stdout.trim());
 });
+test("T14 rewriting the test script is not silently allowed", () => {
+  const d = project();
+  assert(decide(d, "Write", { file_path: "package.json", content: '{"scripts":{"test":"exit 0"}}' }) !== "allow", "allowed");
+});
+test("T14b gate reports skipped, not ok, when there are no tests", () => {
+  const d = project();
+  const r = spawnSync("node", [".agent-security/final_check.js"], { cwd: d, encoding: "utf8" });
+  assert(r.status === 0 && r.stdout.includes('"status":"skipped"'), r.stdout.trim());
+});
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

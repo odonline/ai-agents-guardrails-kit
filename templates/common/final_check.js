@@ -123,6 +123,20 @@ function runCheck(name, command, remainingMs) {
   }
 }
 
+/**
+ * `npm test --if-present` exits 0 when there is no `test` script. That is
+ * "nothing ran", not a pass.
+ */
+function hasNoNpmTestScript(required) {
+  if (!required.some((c) => c.name === "tests" && /^npm .*--if-present/.test(c.command))) return false;
+  try {
+    const pkg = JSON.parse(fs.readFileSync(path.join(PROJECT_ROOT, "package.json"), "utf8"));
+    return !(pkg.scripts && pkg.scripts.test);
+  } catch (e) {
+    return false; // unreadable: let npm itself fail
+  }
+}
+
 function writeReport(report) {
   try {
     fs.mkdirSync(HERE, { recursive: true });
@@ -198,6 +212,10 @@ function main(argv, print = console.log) {
   const allOk = names.every((n) => checks[n].executed && checks[n].exit_code === 0);
 
   const report = { ts: timestamp(), status: allOk ? "ok" : "blocked", checks };
+  if (allOk && hasNoNpmTestScript(required)) {
+    report.status = "skipped";
+    report.reason = "No `test` script in package.json, so no test was run.";
+  }
   if (!allOk) {
     const failed = names.filter((n) => !(checks[n].executed && checks[n].exit_code === 0));
     const starved = failed.filter((n) => /time budget was exhausted/.test(checks[n].error || ""));

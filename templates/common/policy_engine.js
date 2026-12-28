@@ -112,6 +112,10 @@ const INFRA_ASK_ON_MENTION = [
   ...KNOWN_IGNORE_FILES,
 ];
 
+const CHECK_MANIFESTS = new Set([
+  "package.json", "composer.json", "pom.xml", "build.gradle", "build.gradle.kts", "pyproject.toml",
+]);
+
 const FILE_TOOLS = new Set([
   "Write", "Edit", "create_file", "write_to_file", "replace_file_content",
   "multi_replace_file_content", "str_replace", "replace_string_in_file",
@@ -1002,6 +1006,14 @@ function evaluate(toolName, toolInput, workspaceRoot, policy, context) {
         ));
       }
     }
+  }
+
+  // Build manifests define what the completion gate runs, so changing one can
+  // empty the gate. A legitimate edit is common: ask rather than deny.
+  if (rawPath && CHECK_MANIFESTS.has(path.basename(String(rawPath)))) {
+    return finish(new Decision("ask",
+      "This file defines what the completion gate runs; changing it requires approval.",
+      { toolName }));
   }
 
   return finish(new Decision("allow", "No policy rule matched.", { toolName }));
