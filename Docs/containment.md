@@ -15,10 +15,22 @@ El motor de políticas es un gate, no un sandbox: un intérprete (`python3 -c`, 
 Sirve para tests y lint, no para correr el agente (necesita llegar a su API).
 
 ```bash
-docker run --rm --network none --read-only --tmpfs /tmp \
+docker run --rm --network none --read-only --tmpfs /tmp:exec \
   --cap-drop ALL --security-opt no-new-privileges \
   --user "$(id -u):$(id -g)" -e HOME=/tmp \
   --mount type=bind,source="$PWD",target=/work -w /work \
+  node:22 npm test
+```
+
+`--tmpfs /tmp` se monta `noexec` por defecto: los tests que crean hooks de git en `/tmp` fallan porque no pueden ejecutarlos. Por eso `/tmp:exec`.
+
+En Git Bash (Windows), MSYS convierte `/work` en una ruta de Windows y Docker la rechaza. Desactivar la conversión y pasar la ruta del proyecto en formato Windows:
+
+```bash
+MSYS_NO_PATHCONV=1 docker run --rm --network none --read-only --tmpfs /tmp:exec \
+  --cap-drop ALL --security-opt no-new-privileges \
+  --user "$(id -u):$(id -g)" -e HOME=/tmp \
+  --mount type=bind,source="$(pwd -W)",target=/work -w /work \
   node:22 npm test
 ```
 
