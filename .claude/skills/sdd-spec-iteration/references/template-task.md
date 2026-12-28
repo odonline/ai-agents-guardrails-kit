@@ -138,7 +138,7 @@ Repeat the install + engine suite for every stack and harness this task touches.
 - All supported harnesses still get working enforcement wiring (G7, G13).
 - `npm test` still passes on Windows (G10).
 - No dependency beyond the authorized vendored `js-yaml` (G1).
-- Guardrail self-protection still returns `ask` (G8).
+- Guardrail self-protection still returns `deny` (G8).
 
 ## Hard Stops
 - ... (cite G-series IDs)

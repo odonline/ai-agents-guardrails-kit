@@ -31,8 +31,8 @@ This is the distinction that matters more than any individual rule in the
 table:
 
 - **`deny` is enforced by the hook.** The engine returns `deny`, the harness
-  aborts, and the operation does not happen. There is no session mode that
-  bypasses it.
+  aborts, and the operation does not happen. No permission mode bypasses it, as long
+  as the hook actually runs (see `SECURITY.md`).
 - **`ask` is delegated to the harness.** The engine says "this needs a
   human," and the harness decides how to ask. If the session runs in a mode
   that auto-approves — auto-accept, bypass,

@@ -308,5 +308,7 @@ lenguaje en particular.
 
 Esto es un *gate* de políticas, no un sandbox. Combinalo con aislamiento a
 nivel OS/contenedor, branch protection en CI, y nunca darle al agente
-credenciales de producción. Ver `.agent-security/README.md` una vez
+credenciales de producción. Los límites conocidos están en
+[`SECURITY.md`](./SECURITY.md) y la contención recomendada en
+[`Docs/containment.md`](./Docs/containment.md). Ver `.agent-security/README.md` una vez
 instalado para el detalle de qué SÍ y qué NO cubre.

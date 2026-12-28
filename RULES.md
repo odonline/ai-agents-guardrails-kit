@@ -37,7 +37,8 @@ stack elegido).
 Distinción que importa más que cualquier regla de esta lista:
 
 - **`deny` lo hace cumplir el hook.** El motor devuelve `deny`, el harness
-  corta, y la operación no ocurre. No hay modo de sesión que lo saltee.
+  corta, y la operación no ocurre. Ningún modo de permisos lo saltea, siempre que el hook llegue a ejecutarse
+  (ver `SECURITY.md`).
 - **`ask` se lo delega al harness.** El motor dice "esto necesita un humano" y
   el harness decide cómo pedirlo. Si la sesión corre en un modo que
   auto-aprueba —auto-accept, bypass, `--dangerously-skip-permissions`— el
