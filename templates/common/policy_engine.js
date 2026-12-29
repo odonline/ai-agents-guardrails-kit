@@ -806,6 +806,14 @@ function stringValues(value, out = [], depth = 0) {
  * asks a human.
  */
 function evaluateMcp(toolName, input, root, pol) {
+  // Whole-name match; `*` is the only wildcard.
+  const named = (pol.blocked_mcp_tools || []).find((entry) =>
+    new RegExp(`^${entry.split("*").map((s) => s.replace(/[.+?^${}()|[\]\\]/g, "\\$&")).join(".*")}$`)
+      .test(toolName));
+  if (named) {
+    return new Decision("deny", `MCP tool is blocked by policy entry ${named}.`,
+      { matchedRule: named, toolName });
+  }
   let ask = null;
   for (const value of stringValues(input)) {
     const rule = matchBlockedCommand(value, pol);

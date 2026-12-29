@@ -199,5 +199,27 @@ test("T11g codex blocks MCP calls that a rule or protected path matches", () => 
     assert(code === 2, `${label}: exit ${code}`);
   }
 });
+
+const mcpPolicy = (d, yaml) => {
+  const f = path.join(d, ".agent-security/policy.yaml");
+  const s = fs.readFileSync(f, "utf8");
+  assert(s.includes("blocked_mcp_tools: []"), "policy.yaml has no blocked_mcp_tools section");
+  fs.writeFileSync(f, s.replace("blocked_mcp_tools: []", yaml));
+};
+test("T19 MCP tools can be denied by name", () => {
+  const d = project("vscode-codex");
+  mcpPolicy(d, 'blocked_mcp_tools:\n  - "mcp__db__delete_table"\n  - "mcp__*__publish*"');
+  const code = (tool) => hook(d, "node .codex/hooks/pretooluse.js", { tool_name: tool, tool_input: { table: "users" } }).status;
+  assert(code("mcp__db__delete_table") === 2, "exact name not denied");
+  assert(code("mcp__cms__publish_page") === 2, "wildcard not denied");
+  assert(code("mcp__db__delete_table_preview") === 0, "name match must be whole");
+  assert(code("mcp__db__query") === 0, "unlisted tool blocked");
+});
+test("T19b an entry that could never match fails closed", () => {
+  const d = project("vscode-codex");
+  mcpPolicy(d, 'blocked_mcp_tools:\n  - "db__delete_table"');
+  const r = hook(d, "node .codex/hooks/pretooluse.js", { tool_name: "mcp__db__query", tool_input: {} });
+  assert(r.status === 2 && r.stderr.includes("blocked_mcp_tools"), `exit ${r.status} ${r.stderr}`);
+});
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

@@ -28,7 +28,9 @@ stack elegido).
    los archivos de ignore listados en (3), da `deny`. Leerlos está
    permitido: leer no desactiva nada, y preguntar por lecturas sólo entrena
    al humano a aprobar prompts de `.agent-security/**` de memoria.
-5. **`required_checks` / completion gate** — no es una restricción de
+5. **`blocked_mcp_tools`** — herramientas MCP denegadas por nombre (`*` como
+   comodín). Vacía por defecto.
+6. **`required_checks` / completion gate** — no es una restricción de
    `PreToolUse`, corre al final (`Stop`) y re-ejecuta los checks en vez de
    confiar en lo que el agente dice.
 

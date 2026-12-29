@@ -108,6 +108,11 @@ function buildPolicyYaml(selectedStackKeys) {
   out += "protected_paths:\n" + CORE_PROTECTED_PATHS.map((p) => `  - "${p}"\n`).join("");
   out += "\nblocked_commands:\n" + blockedCommands.map(renderBlockedCommand).join("\n");
 
+  out += "\n# MCP tools denied by name (`*` is a wildcard). Example:\n";
+  out += "#   - \"mcp__db__delete_table\"\n";
+  out += "#   - \"mcp__*__publish*\"\n";
+  out += "blocked_mcp_tools: []\n";
+
   out += "\nrequired_checks:\n";
   out += checks.length
     ? checks.map(renderCheck).join("")
