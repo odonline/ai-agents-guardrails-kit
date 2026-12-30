@@ -221,5 +221,26 @@ test("T19b an entry that could never match fails closed", () => {
   const r = hook(d, "node .codex/hooks/pretooluse.js", { tool_name: "mcp__db__query", tool_input: {} });
   assert(r.status === 2 && r.stderr.includes("blocked_mcp_tools"), `exit ${r.status} ${r.stderr}`);
 });
+
+const codexStop = (d, input) => {
+  const h = json(path.join(d, ".codex/hooks.json")).hooks.Stop[0].hooks[0];
+  const sub = path.join(d, "a");
+  fs.mkdirSync(sub, { recursive: true });
+  return hook(sub, h.command, input);
+};
+const withTest = (cmd) => project("vscode-codex", "node", { "package.json": JSON.stringify({ scripts: { test: cmd, lint: "exit 0", typecheck: "exit 0" } }) });
+test("T20 codex Stop blocks once when a check fails", () => {
+  const d = withTest("exit 1");
+  const first = codexStop(d, { stop_hook_active: false });
+  assert(first.status === 0, `exit ${first.status} ${first.stderr}`);
+  const out = JSON.parse(first.stdout);
+  assert(out.decision === "block" && out.reason, first.stdout);
+  const second = JSON.parse(codexStop(d, { stop_hook_active: true }).stdout);
+  assert(!second.decision && second.systemMessage, "must release after one retry");
+});
+test("T20b codex Stop lets a passing project finish", () => {
+  const r = codexStop(withTest("exit 0"), { stop_hook_active: false });
+  assert(r.status === 0 && r.stdout.trim() === "{}", `${r.status} ${r.stdout}`);
+});
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

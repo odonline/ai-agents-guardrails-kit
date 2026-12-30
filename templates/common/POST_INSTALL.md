@@ -24,7 +24,7 @@ console summary:
 
 > **Claude Code:** se necesita v2.1.295 o posterior para que un hook caído o con timeout bloquee (`onFailure`).
 
-> **Codex:** los hooks de proyecto solo corren después de que los revisás y confiás en ellos. Las reglas `ask` se aplican como bloqueo porque Codex no soporta `ask`; las herramientas MCP pasan salvo que una regla o un archivo protegido coincida con sus argumentos. Se necesita Codex 0.173.0 o posterior para que un hook caído o con timeout bloquee (`onFailure`). El completion gate en `Stop` todavía no está cableado en Codex.
+> **Codex:** los hooks de proyecto solo corren después de que los revisás y confiás en ellos. Las reglas `ask` se aplican como bloqueo porque Codex no soporta `ask`; las herramientas MCP pasan salvo que una regla o un archivo protegido coincida con sus argumentos. Se necesita Codex 0.173.0 o posterior para que un hook caído o con timeout bloquee (`onFailure`). El completion gate corre en `Stop`: bloquea una vez y en el segundo intento libera con aviso.
 
 ## 1–2. Nothing to install — run the engine's test suite — [1: done, 2: recommended]
 

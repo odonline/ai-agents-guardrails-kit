@@ -266,6 +266,14 @@ function runStopHook(harness, argv) {
       : {}));
     return 0;
   }
+  // Codex requires JSON on stdout.
+  if (harness === "codex") {
+    let out = {};
+    if (block) out = { decision: "block", reason: report };
+    else if (code !== 0) out = { systemMessage: `Completion gate still failing, releasing the agent: ${report}` };
+    console.log(JSON.stringify(out));
+    return 0;
+  }
   if (block) {
     process.stderr.write(report + "\n");
     return 2;
