@@ -242,5 +242,41 @@ test("T20b codex Stop lets a passing project finish", () => {
   const r = codexStop(withTest("exit 0"), { stop_hook_active: false });
   assert(r.status === 0 && r.stdout.trim() === "{}", `${r.status} ${r.stdout}`);
 });
+
+function openCode(dir, tool, args) {
+  const plugin = path.join(dir, "plugin-under-test.mjs");
+  fs.copyFileSync(path.join(dir, ".opencode/plugins/guardrails.js"), plugin);
+  const script = `const { pathToFileURL } = require("url");
+    (async () => {
+      const { Guardrails } = await import(pathToFileURL(${JSON.stringify(plugin)}).href);
+      const hooks = await Guardrails({ directory: ${JSON.stringify(dir)} });
+      try { await hooks["tool.execute.before"]({ tool: ${JSON.stringify(tool)} }, { args: ${JSON.stringify(args)} }); console.log("allow"); }
+      catch (e) { if (!e.message.startsWith("[guardrails]")) throw e; console.log("block"); }
+    })();`;
+  return execFileSync("node", ["-e", script], { encoding: "utf8" }).trim();
+}
+test("T21 opencode MCP calls follow the rules and are allowed otherwise", () => {
+  const d = project("opencode");
+  assert(openCode(d, "db_query", { sql: "SELECT 1" }) === "allow", "plain MCP call blocked");
+  assert(openCode(d, "db_query", { sql: "DROP TABLE users" }) === "block", "deny/ask rule not applied to MCP arguments");
+  assert(openCode(d, "fs_read", { path: ".env" }) === "block", "protected path not applied to MCP arguments");
+  assert(openCode(d, "todowrite", { todos: [{ content: "document rm -rf" }] }) === "allow", "built-in tool treated as MCP");
+});
+test("T21b opencode MCP tools can be denied by name", () => {
+  const d = project("opencode");
+  const f = path.join(d, ".agent-security/policy.yaml");
+  fs.writeFileSync(f, fs.readFileSync(f, "utf8").replace("blocked_mcp_tools: []",
+    'blocked_mcp_tools:\n  - "mcp__db__delete_table"\n  - "mcp__*__publish*"'));
+  assert(openCode(d, "db_delete_table", {}) === "block", "exact name not denied");
+  assert(openCode(d, "cms_publish_page", {}) === "block", "wildcard not denied");
+  assert(openCode(d, "db_query", {}) === "allow", "unlisted tool blocked");
+});
+test("T21c the opencode plugin cannot be removed or moved", () => {
+  const d = project("opencode");
+  const bad = ["rm -r .opencode", "mv .opencode /tmp/x", "rm -r .opencode/plugins", "cd .opencode/plugins && echo x > guardrails.js"]
+    .filter((command) => openCode(d, "bash", { command }) !== "block");
+  assert(!bad.length, `allowed: ${bad.join(" | ")}`);
+  assert(openCode(d, "bash", { command: "ls .opencode" }) === "allow", "listing blocked");
+});
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

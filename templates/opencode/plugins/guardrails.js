@@ -16,7 +16,9 @@ export const Guardrails = async ({ directory }) => {
       throw new Error(`[guardrails] Policy engine unavailable; blocking tool call: ${engineError.message}`);
     }
     const decision = engine.evaluate(toolName, toolInput, directory);
-    if (decision.action !== "allow") {
+    // MCP cannot ask here: calls that no rule matched go through.
+    const mcpDefault = decision.details && decision.details.mcpDefault;
+    if (decision.action !== "allow" && !mcpDefault) {
       throw new Error(`[guardrails] ${decision.action}: ${decision.reason}`);
     }
   };
@@ -71,7 +73,9 @@ export const Guardrails = async ({ directory }) => {
           return;
         }
         default:
-          enforce(input.tool, args);
+          // OpenCode names MCP tools `<server>_<tool>`; its built-ins that reach
+          // this point have no underscore.
+          enforce(input.tool.includes("_") ? `mcp__${input.tool}` : input.tool, args);
       }
     },
   };

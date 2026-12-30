@@ -74,6 +74,8 @@ const GUARDRAIL_INFRA_PATTERNS = [
   ".husky",
   ".codex",
   ".codex/**",
+  ".opencode",
+  ".opencode/plugins",
   ".gitlab-ci.yml",
   ".vscode/settings.json",
   ...KNOWN_IGNORE_FILES,
@@ -165,7 +167,7 @@ const MUTATING_SHELL = [
   [/(^|[\s;&|(])git\s+(rm|checkout|restore)\b/, "git"],
   // `cd .agent-security && echo > policy.yaml`: the redirect target alone does
   // not look like guardrail config once the shell has moved inside it.
-  [/(^|[\s;&|(])(cd|pushd)\s+\S*\.(claude|agent-security|husky|agents|codex|github)\b[\s\S]*(?<![0-9&])>/, "redirect after cd"],
+  [/(^|[\s;&|(])(cd|pushd)\s+\S*\.(claude|agent-security|husky|agents|codex|github|opencode)\b[\s\S]*(?<![0-9&])>/, "redirect after cd"],
 ];
 
 /**
@@ -807,8 +809,11 @@ function stringValues(value, out = [], depth = 0) {
  */
 function evaluateMcp(toolName, input, root, pol) {
   // Whole-name match; `*` is the only wildcard.
+  // OpenCode has a single `_` between server and tool, so fold `__` for those names.
+  const oneSeparator = !toolName.slice(5).includes("__");
+  const fold = (entry) => (oneSeparator ? `mcp__${entry.slice(5).replace(/__/g, "_")}` : entry);
   const named = (pol.blocked_mcp_tools || []).find((entry) =>
-    new RegExp(`^${entry.split("*").map((s) => s.replace(/[.+?^${}()|[\]\\]/g, "\\$&")).join(".*")}$`)
+    new RegExp(`^${fold(entry).split("*").map((s) => s.replace(/[.+?^${}()|[\]\\]/g, "\\$&")).join(".*")}$`)
       .test(toolName));
   if (named) {
     return new Decision("deny", `MCP tool is blocked by policy entry ${named}.`,
