@@ -1,20 +1,20 @@
 /**
  * policy_engine.js — the one place a tool call becomes a decision.
  *
- * Every per-harness adapter (.claude/hooks/pretooluse.js,
- * .github/hooks/pretooluse.js, .agents/scripts/pretooluse.js) translates its
- * harness's JSON and calls evaluate(). All decision logic lives here, so there
- * is exactly one place to audit. Adapters must never make a policy decision,
- * and this file must never learn a harness's JSON shape.
+ * Every harness integration translates its tool calls and calls evaluate().
+ * All policy decisions live here, so there is exactly one place to audit.
+ * Integrations must never make a policy decision, and this file must never
+ * learn a harness's JSON shape.
  *
  * Evaluation order — this order is the contract, not an implementation detail:
- *   1. Structured file-tool calls: resolve the path, deny if it escapes the
+ *   1. Recursive search scopes: inspect reachable files for protected paths.
+ *   2. Structured file-tool calls: resolve the path, deny if it escapes the
  *      workspace or matches a protected pattern.
- *   2. Shell commands: blocked_commands regexes first, then every path-looking
+ *   3. Shell commands: blocked_commands regexes first, then every path-looking
  *      token against protected paths, then against guardrail infrastructure.
- *   3. Guardrail self-protection for structured calls: writes and deletes are
+ *   4. Guardrail self-protection for structured calls: writes and deletes are
  *      denied, reads are allowed.
- *   4. Default: allow.
+ *   5. Default: allow.
  *
  * Two things this deliberately does NOT do:
  *   - Honor `!negation` lines in agent-ignore files. A repo's own ignore file
@@ -59,12 +59,25 @@ const KNOWN_IGNORE_FILES = [
 // session they bind. Reading them is allowed — see READ_ONLY_TOOLS.
 const GUARDRAIL_INFRA_PATTERNS = [
   ".agent-security/**",
+  ".opencode/plugins/**",
   ".claude/settings*.json",
   ".claude/hooks/**",
   ".agents/hooks.json",
   ".github/hooks/**",
   ".husky/**",
   ".github/workflows/**",
+  // The directories themselves: without these, `rm -r .claude` matches nothing.
+  ".agent-security",
+  ".claude",
+  ".agents",
+  ".github",
+  ".husky",
+  ".codex",
+  ".codex/**",
+  ".opencode",
+  ".opencode/plugins",
+  ".gitlab-ci.yml",
+  ".vscode/settings.json",
   ...KNOWN_IGNORE_FILES,
 ];
 
@@ -92,6 +105,7 @@ const GUARDRAIL_INFRA_PATTERNS = [
  */
 const INFRA_ASK_ON_MENTION = [
   ".agent-security/**",
+  ".opencode/plugins/**",
   ".claude/settings*.json",
   ".claude/hooks/**",
   ".agents/hooks.json",
@@ -99,6 +113,10 @@ const INFRA_ASK_ON_MENTION = [
   ".husky/**",
   ...KNOWN_IGNORE_FILES,
 ];
+
+const CHECK_MANIFESTS = new Set([
+  "package.json", "composer.json", "pom.xml", "build.gradle", "build.gradle.kts", "pyproject.toml",
+]);
 
 const FILE_TOOLS = new Set([
   "Write", "Edit", "create_file", "write_to_file", "replace_file_content",
@@ -147,6 +165,9 @@ const MUTATING_SHELL = [
   [/(^|[\s;&|(])(sed|perl|ruby|python3?)\s+[^|;&]*-i\b/, "in-place edit"],
   [/(^|[\s;&|(])(patch|git\s+apply)\b/, "patch"],
   [/(^|[\s;&|(])git\s+(rm|checkout|restore)\b/, "git"],
+  // `cd .agent-security && echo > policy.yaml`: the redirect target alone does
+  // not look like guardrail config once the shell has moved inside it.
+  [/(^|[\s;&|(])(cd|pushd)\s+\S*\.(claude|agent-security|husky|agents|codex|github|opencode)\b[\s\S]*(?<![0-9&])>/, "redirect after cd"],
 ];
 
 /**
@@ -217,6 +238,8 @@ const READ_ONLY_TOOLS = new Set([
   "read_file", "list_dir", "grep_search", "file_search", "semantic_search",
   // antigravity
   "view_file", "view_code_item", "codebase_search", "list_directory",
+  // opencode
+  "read", "grep", "glob",
 ]);
 
 const SHELL_TOOLS = new Set([
@@ -333,9 +356,18 @@ function samePath(a, b) {
     : a === b;
 }
 
+/**
+ * The workspace root with symlinks resolved, like the paths compared against
+ * it. Without this, a root reached through a symlink (macOS tmpdir is
+ * /var -> /private/var) makes every path inside it look outside.
+ */
+function realWorkspaceRoot(workspaceRoot) {
+  return toPosix(resolvePath(".", workspaceRoot) || path.resolve(String(workspaceRoot)));
+}
+
 /** True when `resolved` is not the workspace root nor anything beneath it. */
 function pathEscapesWorkspace(resolved, workspaceRoot) {
-  const root = toPosix(path.resolve(String(workspaceRoot)));
+  const root = realWorkspaceRoot(workspaceRoot);
   const target = toPosix(resolved);
   if (samePath(target, root)) return false;
   const prefix = root.endsWith("/") ? root : root + "/";
@@ -346,7 +378,7 @@ function pathEscapesWorkspace(resolved, workspaceRoot) {
 
 /** Workspace-relative form of `resolved`, or null when it is outside. */
 function relativeToWorkspace(resolved, workspaceRoot) {
-  const root = toPosix(path.resolve(String(workspaceRoot)));
+  const root = realWorkspaceRoot(workspaceRoot);
   const target = toPosix(resolved);
   const prefix = root.endsWith("/") ? root : root + "/";
   const matches = CASE_INSENSITIVE_PATHS
@@ -517,6 +549,75 @@ function matchAnyProtected(resolved, workspaceRoot, policyPatterns) {
   return null;
 }
 
+function expandGlobAlternatives(pattern) {
+  const match = /\{([^{}]*)\}/.exec(pattern);
+  if (!match || !match[1].includes(",")) return [pattern];
+  return match[1].split(",").flatMap((alternative) =>
+    expandGlobAlternatives(pattern.slice(0, match.index) + alternative + pattern.slice(match.index + match[0].length))
+  );
+}
+
+function searchScopeTouchesProtected(scopePath, include, workspaceRoot, policyPatterns) {
+  const scope = resolvePath(String(scopePath || "."), workspaceRoot);
+  if (scope === null) return { error: "Search path could not be resolved safely." };
+  if (pathEscapesWorkspace(scope, workspaceRoot)) {
+    return { error: `Search path '${scopePath}' resolves outside the workspace root.` };
+  }
+
+  let stat;
+  try {
+    stat = fs.statSync(scope);
+  } catch (e) {
+    return { error: `Search path '${scopePath}' could not be inspected safely.` };
+  }
+
+  const includes = typeof include === "string" && include ? expandGlobAlternatives(include) : null;
+  const includeCanMatch = (filePath) => {
+    if (!includes) return true;
+    if (includes.some((pattern) => pattern.startsWith("!"))) return true;
+    const relative = toPosix(path.relative(scope, filePath));
+    return includes.some((pattern) =>
+      fnmatch(relative, toPosix(pattern)) || fnmatch(path.basename(filePath), toPosix(pattern))
+    );
+  };
+
+  const checkFile = (filePath) => {
+    if (!includeCanMatch(filePath)) return null;
+    const matched = matchAnyProtected(filePath, workspaceRoot, policyPatterns);
+    return matched ? { matched, resolved: toPosix(filePath) } : null;
+  };
+
+  if (!stat.isDirectory()) return checkFile(scope);
+
+  const pending = [scope];
+  let inspected = 0;
+  while (pending.length) {
+    const dir = pending.pop();
+    let entries;
+    try {
+      entries = fs.readdirSync(dir, { withFileTypes: true });
+    } catch (e) {
+      return { error: `Search directory '${toPosix(dir)}' could not be inspected safely.` };
+    }
+    for (const entry of entries) {
+      const candidate = path.join(dir, entry.name);
+      if (entry.isDirectory()) {
+        if (!entry.name.startsWith(".")) pending.push(candidate);
+        continue;
+      }
+      if (!entry.isFile()) continue;
+      if (entry.name.startsWith(".")) continue;
+      inspected++;
+      if (inspected > 100000) {
+        return { error: "Search scope is too large to inspect safely." };
+      }
+      const hit = checkFile(candidate);
+      if (hit) return hit;
+    }
+  }
+  return null;
+}
+
 // ── commands ─────────────────────────────────────────────────────────────
 
 /**
@@ -533,6 +634,25 @@ function normalizeCommand(cmd) {
 
 const SHELL_METACHARS = /[|&;()<>]/;
 const QUOTED_OR_WORD = /'[^']*'|"[^"]*"|\S+/g;
+
+/**
+ * The files a glob token would expand to, plus the token itself. Only the last
+ * path segment is expanded; like the shell, `*` skips dotfiles.
+ */
+function expandGlob(token, workspaceRoot) {
+  if (!/[*?[]/.test(token)) return [token];
+  const dir = path.dirname(token);
+  const base = path.basename(token);
+  try {
+    const re = fnmatchToRegExp(base);
+    const names = fs.readdirSync(path.resolve(String(workspaceRoot), expandHome(dir)));
+    return [token, ...names
+      .filter((n) => (base.startsWith(".") || !n.startsWith(".")) && re.test(n))
+      .map((n) => path.join(dir, n))];
+  } catch (e) {
+    return [token];
+  }
+}
 
 /**
  * Tokenize a command and check every path-looking token against `patterns`.
@@ -556,18 +676,21 @@ function commandTouches(command, workspaceRoot, patterns, matcher) {
     if (!clause) continue;
     const tokens = clause.match(QUOTED_OR_WORD) || [];
     for (const rawToken of tokens) {
-      const token = rawToken.replace(/^['"]+|['"]+$/g, "");
-      if (!token || token.startsWith("-")) continue;
+      // Drop every quote (`.e""nv` is `.env` to the shell) and curl's `@file`.
+      const word = rawToken.replace(/['"]/g, "").replace(/^(?:[^=@\s]*=)?@(?=.)/, "");
+      if (!word || word.startsWith("-")) continue;
       // Only tokens that could plausibly be a path are worth resolving.
-      if (!token.includes("/") && !token.includes(".") && !token.startsWith("~")) continue;
+      if (!/[/.*?[]/.test(word) && !word.startsWith("~")) continue;
 
-      const resolved = resolvePath(token, workspaceRoot);
-      if (resolved === null) continue;
+      for (const token of expandGlob(word, workspaceRoot)) {
+        const resolved = resolvePath(token, workspaceRoot);
+        if (resolved === null) continue;
 
-      const matched = matcher === "protected"
-        ? matchAnyProtected(resolved, workspaceRoot, patterns)
-        : matchProtectedPath(resolved, workspaceRoot, patterns);
-      if (matched) return { resolved: toPosix(resolved), matched };
+        const matched = matcher === "protected"
+          ? matchAnyProtected(resolved, workspaceRoot, patterns)
+          : matchProtectedPath(resolved, workspaceRoot, patterns);
+        if (matched) return { resolved: toPosix(resolved), matched };
+      }
     }
   }
   return null;
@@ -677,7 +800,66 @@ function audit(decision, workspaceRoot, context) {
 // ── entrypoint ───────────────────────────────────────────────────────────
 
 function firstPath(toolInput) {
-  return toolInput.file_path || toolInput.path || toolInput.filePath || "";
+  return toolInput.file_path || toolInput.path || toolInput.filePath || toolInput.notebook_path || "";
+}
+
+function stringValues(value, out = [], depth = 0) {
+  if (typeof value === "string") out.push(value);
+  else if (value && typeof value === "object" && depth < 8) {
+    for (const v of Object.values(value)) stringValues(v, out, depth + 1);
+  }
+  return out;
+}
+
+/**
+ * MCP tools have arbitrary names and argument shapes, so we cannot tell a read
+ * from a write. Known-bad content is judged by the usual rules; everything else
+ * asks a human.
+ */
+function evaluateMcp(toolName, input, root, pol) {
+  // Whole-name match; `*` is the only wildcard.
+  // OpenCode has a single `_` between server and tool, so fold `__` for those names.
+  const oneSeparator = !toolName.slice(5).includes("__");
+  const fold = (entry) => (oneSeparator ? `mcp__${entry.slice(5).replace(/__/g, "_")}` : entry);
+  const named = (pol.blocked_mcp_tools || []).find((entry) =>
+    new RegExp(`^${fold(entry).split("*").map((s) => s.replace(/[.+?^${}()|[\]\\]/g, "\\$&")).join(".*")}$`)
+      .test(toolName));
+  if (named) {
+    return new Decision("deny", `MCP tool is blocked by policy entry ${named}.`,
+      { matchedRule: named, toolName });
+  }
+  let ask = null;
+  for (const value of stringValues(input)) {
+    const rule = matchBlockedCommand(value, pol);
+    if (rule && rule.action === "deny") {
+      return new Decision("deny", rule.reason, { matchedRule: rule.pattern, toolName });
+    }
+    if (rule && rule.action === "ask") ask = rule;
+    if (!value || /\s/.test(value)) continue;
+    const resolved = resolvePath(value, root);
+    if (resolved === null) continue;
+    const matched = matchAnyProtected(resolved, root, pol.protected_paths || []) ||
+      matchProtectedPath(resolved, root, GUARDRAIL_INFRA_PATTERNS);
+    if (matched) {
+      return new Decision("deny", `MCP argument matches protected pattern ${matched}.`, { toolName });
+    }
+  }
+  // `mcpDefault` marks the fallback ask (no rule matched) so an adapter can tell it apart.
+  return new Decision("ask", ask ? ask.reason : "MCP tool calls require human approval.",
+    { toolName, details: { mcpDefault: !ask } });
+}
+
+/** The protected pattern a Grep `glob` argument would reach, or null. */
+function matchGlobArgument(input, root, pol) {
+  const base = String(input.path || ".");
+  const glob = String(input.glob);
+  const candidates = [glob, glob.replace(/\*+$/, ""), ...expandGlob(path.join(base, glob), root)];
+  for (const candidate of candidates) {
+    const resolved = resolvePath(candidate, root);
+    const matched = resolved && matchAnyProtected(resolved, root, pol.protected_paths || []);
+    if (matched) return matched;
+  }
+  return null;
 }
 
 /**
@@ -696,9 +878,42 @@ function evaluate(toolName, toolInput, workspaceRoot, policy, context) {
     return decision;
   };
 
+  // --- 0. recursive content-search scopes ---
+  // Harness adapters may translate a recursive search into this neutral shape.
+  // The engine, not the adapter, decides whether any reachable file is protected.
+  if (input.search_scope && typeof input.search_scope === "object") {
+    const hit = searchScopeTouchesProtected(
+      input.search_scope.path,
+      input.search_scope.include,
+      root,
+      pol.protected_paths || []
+    );
+    if (hit && hit.error) {
+      return finish(new Decision("deny", hit.error, { toolName }));
+    }
+    if (hit) {
+      return finish(new Decision(
+        "deny",
+        `Search may read a path matching protected pattern from ${hit.matched}.`,
+        { matchedRule: hit.matched, toolName, details: { resolved_path: hit.resolved } }
+      ));
+    }
+  }
+
+  if (String(toolName).startsWith("mcp__")) {
+    return finish(evaluateMcp(toolName, input, root, pol));
+  }
+  if (toolName === "Grep" && input.glob) {
+    const matched = matchGlobArgument(input, root, pol);
+    if (matched) {
+      return finish(new Decision("deny", `Grep glob reaches protected pattern from ${matched}.`,
+        { matchedRule: matched, toolName }));
+    }
+  }
+
   // --- 1. structured file-tool calls ---
   const hasPathKey =
-    FILE_TOOLS.has(toolName) || "path" in input || "file_path" in input || "filePath" in input;
+    FILE_TOOLS.has(toolName) || "path" in input || "file_path" in input || "filePath" in input || "notebook_path" in input;
 
   if (hasPathKey) {
     const rawPath = firstPath(input);
@@ -817,6 +1032,14 @@ function evaluate(toolName, toolInput, workspaceRoot, policy, context) {
     }
   }
 
+  // Build manifests define what the completion gate runs, so changing one can
+  // empty the gate. A legitimate edit is common: ask rather than deny.
+  if (rawPath && CHECK_MANIFESTS.has(path.basename(String(rawPath)))) {
+    return finish(new Decision("ask",
+      "This file defines what the completion gate runs; changing it requires approval.",
+      { toolName }));
+  }
+
   return finish(new Decision("allow", "No policy rule matched.", { toolName }));
 }
 
@@ -850,6 +1073,8 @@ module.exports = {
     matchProtectedPath,
     matchAnyProtected,
     commandTouches,
+    searchScopeTouchesProtected,
+    expandGlobAlternatives,
     _gitignoreLineToPattern,
     timestamp,
   },

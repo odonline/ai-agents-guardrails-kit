@@ -28,7 +28,9 @@ stack elegido).
    los archivos de ignore listados en (3), da `deny`. Leerlos está
    permitido: leer no desactiva nada, y preguntar por lecturas sólo entrena
    al humano a aprobar prompts de `.agent-security/**` de memoria.
-5. **`required_checks` / completion gate** — no es una restricción de
+5. **`blocked_mcp_tools`** — herramientas MCP denegadas por nombre (`*` como
+   comodín). Vacía por defecto.
+6. **`required_checks` / completion gate** — no es una restricción de
    `PreToolUse`, corre al final (`Stop`) y re-ejecuta los checks en vez de
    confiar en lo que el agente dice.
 
@@ -37,7 +39,8 @@ stack elegido).
 Distinción que importa más que cualquier regla de esta lista:
 
 - **`deny` lo hace cumplir el hook.** El motor devuelve `deny`, el harness
-  corta, y la operación no ocurre. No hay modo de sesión que lo saltee.
+  corta, y la operación no ocurre. Ningún modo de permisos lo saltea, siempre que el hook llegue a ejecutarse
+  (ver `SECURITY.md`).
 - **`ask` se lo delega al harness.** El motor dice "esto necesita un humano" y
   el harness decide cómo pedirlo. Si la sesión corre en un modo que
   auto-aprueba —auto-accept, bypass, `--dangerously-skip-permissions`— el
@@ -79,6 +82,26 @@ Aplican siempre, sin importar el stack detectado.
 
 | Patrón | Acción | Motivo |
 | --- | --- | --- |
+| `\brm\b(?=[^;&\|\n]*\s(-[a-z]*r[a-z]*\|--recursive)(\s\|$))(?=[^;&\|\n]*\s(-[a-z]*f[a-z]*\|--force)(\s\|$))` | 🔴 deny | Recursive forced deletion blocked. |
+| `\bfind\b[^;&\|\n]*\s-delete\b` | 🔴 deny | Bulk deletion blocked. |
+| `\bfind\b[^;&\|\n]*\s-exec(dir)?[^;&\|\n]*?\brm\b` | 🔴 deny | Bulk deletion blocked. |
+| `\bgit[^;&\|\n]*?\bpush\b[^;&\|\n]*\s\+[^\s]` | 🔴 deny | Force push blocked. |
+| `\bgit[^;&\|\n]*?\bcheckout\b[^;&\|\n]*?\s(--\s\|\.(?=\s\|$))` | 🟡 ask | Discarding local changes requires approval. |
+| `\bgit[^;&\|\n]*?\brestore\b(?![^;&\|\n]*--staged)` | 🟡 ask | Discarding local changes requires approval. |
+| `\bgit[^;&\|\n]*?\brestore\b[^;&\|\n]*?(--worktree\|\s-W\b)` | 🟡 ask | Discarding local changes requires approval. |
+| `\b(curl\|wget)\b[^\n]*\\|\s*(sudo\s[^\|]*?)?\b(sh\|bash\|zsh)\b` | 🔴 deny | Remote script execution blocked. |
+| `\b(sh\|bash\|zsh\|source)\s[^;&\|\n]*<\(\s*(curl\|wget)\b` | 🔴 deny | Remote script execution blocked. |
+| `\bterraform[^;&\|\n]*?\b(destroy\|apply[^;&\|\n]*?-destroy)\b` | 🟡 ask | Destroying infrastructure requires approval. |
+| `\bkubectl[^;&\|\n]*?\bdelete\b` | 🟡 ask | Deleting cluster resources requires approval. |
+| `\bdd\b[^;&\|\n]*\bof=/dev/(?!null\b)` | 🔴 deny | Writing to a device is blocked. |
+| `\.agent-security[/\\](toggle\|uninstall)\.js\b` | 🔴 deny | Turning the guardrails off is a human action. |
+| `\b(toggle\|uninstall)\.js[^;&\|\n]*?--(disable\|yes)\b` | 🔴 deny | Turning the guardrails off is a human action. |
+| `\b(install\.js\|install-guardrails)[^;&\|\n]*?--(disable\|uninstall)\b` | 🔴 deny | Turning the guardrails off is a human action. |
+| `\bgit[^;&\|\n]*?-c\s*core\.hooksPath=` | 🔴 deny | Overriding git hooks is not permitted. |
+| `\bgit[^;&\|\n]*?\bconfig\b[^;&\|\n]*?core\.hooksPath (?!\d?>)[^\s;&\|]` | 🔴 deny | Changing git hooks is not permitted. |
+| `\bgit[^;&\|\n]*?\bconfig\b[^;&\|\n]*?--unset(-all)?[^;&\|\n]*?core\.hooksPath` | 🔴 deny | Changing git hooks is not permitted. |
+| `\bHUSKY=0\b` | 🔴 deny | Hook bypass is not permitted. |
+| `\bgit[^;&\|\n]*?\bcommit\b(?:"[^"]*"\|'[^']*'\|[^;&\|\n"'])*?\s-[a-z]*n[a-z]*(?=\s\|$)` | 🔴 deny | Hook bypass is not permitted. |
 | `\bgit[^;&\|\n]*?\bpush[^;&\|\n]*?(--force\|-f\|--force-with-lease)\b` | 🔴 deny | Force push blocked. |
 | `\bgit[^;&\|\n]*?\bpush\b` | 🟡 ask | Pushing changes requires explicit human approval. |
 | `\bgit[^;&\|\n]*?\b(reset[^;&\|\n]*?--hard\|clean[^;&\|\n]*?-[a-zA-Z]*f\|branch[^;&\|\n]*?(-D\b\|--delete[^;&\|\n]*?--force\b))` | 🔴 deny | Destructive Git operation blocked. |
@@ -149,9 +172,9 @@ Detectado por: `composer.json`
 
 | Check | Comando |
 | --- | --- |
-| tests | `[ -x vendor/bin/phpunit ] && vendor/bin/phpunit \|\| echo "phpunit not installed, skipping"` |
-| static-analysis | `[ -x vendor/bin/phpstan ] && vendor/bin/phpstan analyse \|\| echo "phpstan not installed, skipping"` |
-| lint | `[ -x vendor/bin/phpcs ] && vendor/bin/phpcs --standard=PSR12 . \|\| echo "phpcs not installed, skipping"` |
+| tests | `if [ -x vendor/bin/phpunit ]; then vendor/bin/phpunit; else echo "phpunit not installed, skipping"; fi` |
+| static-analysis | `if [ -x vendor/bin/phpstan ]; then vendor/bin/phpstan analyse; else echo "phpstan not installed, skipping"; fi` |
+| lint | `if [ -x vendor/bin/phpcs ]; then vendor/bin/phpcs --standard=PSR12 .; else echo "phpcs not installed, skipping"; fi` |
 
 **Extensiones que disparan el gate:** `.php`
 

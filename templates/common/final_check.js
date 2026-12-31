@@ -123,6 +123,20 @@ function runCheck(name, command, remainingMs) {
   }
 }
 
+/**
+ * `npm test --if-present` exits 0 when there is no `test` script. That is
+ * "nothing ran", not a pass.
+ */
+function hasNoNpmTestScript(required) {
+  if (!required.some((c) => c.name === "tests" && /^npm .*--if-present/.test(c.command))) return false;
+  try {
+    const pkg = JSON.parse(fs.readFileSync(path.join(PROJECT_ROOT, "package.json"), "utf8"));
+    return !(pkg.scripts && pkg.scripts.test);
+  } catch (e) {
+    return false; // unreadable: let npm itself fail
+  }
+}
+
 function writeReport(report) {
   try {
     fs.mkdirSync(HERE, { recursive: true });
@@ -132,7 +146,7 @@ function writeReport(report) {
   }
 }
 
-function main(argv) {
+function main(argv, print = console.log) {
   const light = argv.includes("--post-tool-use");
 
   let required = [];
@@ -150,7 +164,7 @@ function main(argv) {
         reason: `Completion denied: could not read the policy. ${why}`,
       };
       writeReport(report);
-      console.log(JSON.stringify(report));
+      print(JSON.stringify(report));
       return 1;
     }
   }
@@ -168,7 +182,7 @@ function main(argv) {
         "has something to call. The real gate is this script with no flag, at Stop.",
     };
     writeReport(report);
-    console.log(JSON.stringify(report));
+    print(JSON.stringify(report));
     return 0;
   }
 
@@ -183,7 +197,7 @@ function main(argv) {
         "until then this gate approves everything.",
     };
     writeReport(report);
-    console.log(JSON.stringify(report));
+    print(JSON.stringify(report));
     return 0;
   }
 
@@ -198,6 +212,10 @@ function main(argv) {
   const allOk = names.every((n) => checks[n].executed && checks[n].exit_code === 0);
 
   const report = { ts: timestamp(), status: allOk ? "ok" : "blocked", checks };
+  if (allOk && hasNoNpmTestScript(required)) {
+    report.status = "skipped";
+    report.reason = "No `test` script in package.json, so no test was run.";
+  }
   if (!allOk) {
     const failed = names.filter((n) => !(checks[n].executed && checks[n].exit_code === 0));
     const starved = failed.filter((n) => /time budget was exhausted/.test(checks[n].error || ""));
@@ -213,12 +231,64 @@ function main(argv) {
   }
 
   writeReport(report);
-  console.log(JSON.stringify(report));
+  print(JSON.stringify(report));
   return allOk ? 0 : 1;
 }
 
-if (require.main === module) {
-  process.exit(main(process.argv.slice(2)));
+/**
+ * Run the gate as a harness Stop hook. Each harness signals "do not stop" in its
+ * own way; a plain exit 1 blocks none of them.
+ *
+ * Blocks once: when the harness says this turn was already continued by a Stop
+ * hook, the agent is released (the report still says `blocked`, and CI is the
+ * authority). Without that, an unfixable check loops forever.
+ */
+function runStopHook(harness, argv) {
+  let input = {};
+  try {
+    input = JSON.parse(fs.readFileSync(0, "utf8")) || {};
+  } catch (e) {
+    /* no usable input: treat as a first attempt, so the gate still blocks */
+  }
+
+  let report = "";
+  const code = main(argv, (line) => { report = line; });
+  const alreadyContinued = Boolean(input.stop_hook_active || input.continuationActive);
+  const block = code !== 0 && !alreadyContinued;
+
+  if (harness === "antigravity") {
+    console.log(JSON.stringify(block ? { decision: "continue", reason: report } : { decision: "stop" }));
+    return 0;
+  }
+  if (harness === "vscode") {
+    console.log(JSON.stringify(block
+      ? { hookSpecificOutput: { hookEventName: "Stop", decision: "block", reason: report } }
+      : {}));
+    return 0;
+  }
+  // Codex requires JSON on stdout.
+  if (harness === "codex") {
+    let out = {};
+    if (block) out = { decision: "block", reason: report };
+    else if (code !== 0) out = { systemMessage: `Completion gate still failing, releasing the agent: ${report}` };
+    console.log(JSON.stringify(out));
+    return 0;
+  }
+  if (block) {
+    process.stderr.write(report + "\n");
+    return 2;
+  }
+  console.log(code === 0
+    ? report
+    : JSON.stringify({ systemMessage: `Completion gate still failing, releasing the agent: ${report}` }));
+  return 0;
 }
 
-module.exports = { main, runCheck, timestamp };
+if (require.main === module) {
+  const argv = process.argv.slice(2);
+  const at = argv.indexOf("--hook");
+  // exitCode, not exit(): exit() can cut off piped stdout/stderr.
+  process.exitCode = at === -1 ? main(argv) : runStopHook(argv[at + 1], argv);
+}
+
+module.exports = { main, runStopHook, runCheck, timestamp };

@@ -17,7 +17,7 @@
     "Stop": [
       {
         "type": "command",
-        "command": "node .agent-security/final_check.js",
+        "command": "node .agent-security/final_check.js --hook vscode",
         "timeout": 300
       }
     ]

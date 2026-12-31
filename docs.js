@@ -64,7 +64,9 @@ stack elegido).
    los archivos de ignore listados en (3), da \`deny\`. Leerlos está
    permitido: leer no desactiva nada, y preguntar por lecturas sólo entrena
    al humano a aprobar prompts de \`.agent-security/**\` de memoria.
-5. **\`required_checks\` / completion gate** — no es una restricción de
+5. **\`blocked_mcp_tools\`** — herramientas MCP denegadas por nombre (\`*\` como
+   comodín). Vacía por defecto.
+6. **\`required_checks\` / completion gate** — no es una restricción de
    \`PreToolUse\`, corre al final (\`Stop\`) y re-ejecuta los checks en vez de
    confiar en lo que el agente dice.
 
@@ -73,7 +75,8 @@ stack elegido).
 Distinción que importa más que cualquier regla de esta lista:
 
 - **\`deny\` lo hace cumplir el hook.** El motor devuelve \`deny\`, el harness
-  corta, y la operación no ocurre. No hay modo de sesión que lo saltee.
+  corta, y la operación no ocurre. Ningún modo de permisos lo saltea, siempre que el hook llegue a ejecutarse
+  (ver \`SECURITY.md\`).
 - **\`ask\` se lo delega al harness.** El motor dice "esto necesita un humano" y
   el harness decide cómo pedirlo. Si la sesión corre en un modo que
   auto-aprueba —auto-accept, bypass, \`--dangerously-skip-permissions\`— el

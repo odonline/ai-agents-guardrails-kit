@@ -3,7 +3,7 @@
   "security-gate": {
     "PreToolUse": [
       {
-        "matcher": "run_command|write_to_file|replace_file_content|multi_replace_file_content|schedule|invoke_subagent|define_subagent|ask_permission",
+        "matcher": "run_command|call_mcp_tool|write_file|edit_file|read_file|write_to_file|replace_file_content|multi_replace_file_content|schedule|invoke_subagent|define_subagent|ask_permission",
         "hooks": [
           {
             "type": "command",
@@ -15,7 +15,7 @@
     ],
     "PostToolUse": [
       {
-        "matcher": "write_to_file|replace_file_content|multi_replace_file_content",
+        "matcher": "write_file|edit_file|write_to_file|replace_file_content|multi_replace_file_content",
         "hooks": [
           {
             "type": "command",
@@ -30,7 +30,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node .agent-security/final_check.js",
+            "command": "node .agent-security/final_check.js --hook antigravity",
             "timeout": 300
           }
         ]

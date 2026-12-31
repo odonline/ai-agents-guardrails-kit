@@ -238,6 +238,17 @@ function loadPolicy(policyPath) {
       : normalizeBlockedCommands(parsed.blocked_commands, resolved);
   policy.blocked_commands = blocked.rules;
 
+  policy.blocked_mcp_tools =
+    parsed.blocked_mcp_tools === undefined || parsed.blocked_mcp_tools === null
+      ? []
+      : requireStringArray(parsed.blocked_mcp_tools, "blocked_mcp_tools", resolved);
+  // A name without the prefix would never match: reject it instead of ignoring it.
+  policy.blocked_mcp_tools.forEach((entry, i) => {
+    if (!entry.startsWith("mcp__")) {
+      throw new PolicyError(`'blocked_mcp_tools[${i}]' must start with 'mcp__'.`, { policyPath: resolved });
+    }
+  });
+
   policy.required_checks =
     parsed.required_checks === undefined || parsed.required_checks === null
       ? []

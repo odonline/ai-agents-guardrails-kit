@@ -2,12 +2,13 @@
   "hooks": {
     "PreToolUse": [
       {
-        "matcher": "Bash|Write|Edit|Read",
+        "matcher": "Bash|Write|Edit|Read|Grep|Glob|NotebookEdit|MultiEdit|mcp__.*",
         "hooks": [
           {
             "type": "command",
-            "command": "node .claude/hooks/pretooluse.js",
-            "timeout": 5
+            "command": "node -e \"const P=require('path'),F=require('fs');let d=process.env.CLAUDE_PROJECT_DIR;if(!d){d=process.cwd();while(!F.existsSync(P.join(d,'.agent-security'))&&P.dirname(d)!==d)d=P.dirname(d)}const r=require('child_process').spawnSync(process.execPath,[P.join(d,'.claude/hooks/pretooluse.js'),...process.argv.slice(1)],{stdio:'inherit'});process.exitCode=r.status===null?1:r.status\"",
+            "timeout": 5,
+            "onFailure": "block"
           }
         ]
       }
@@ -18,7 +19,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node .agent-security/final_check.js --post-tool-use",
+            "command": "node -e \"const P=require('path'),F=require('fs');let d=process.env.CLAUDE_PROJECT_DIR;if(!d){d=process.cwd();while(!F.existsSync(P.join(d,'.agent-security'))&&P.dirname(d)!==d)d=P.dirname(d)}const r=require('child_process').spawnSync(process.execPath,[P.join(d,'.agent-security/final_check.js'),...process.argv.slice(1)],{stdio:'inherit'});process.exitCode=r.status===null?1:r.status\" -- --post-tool-use",
             "timeout": 30
           }
         ]
@@ -29,7 +30,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node .agent-security/final_check.js",
+            "command": "node -e \"const P=require('path'),F=require('fs');let d=process.env.CLAUDE_PROJECT_DIR;if(!d){d=process.cwd();while(!F.existsSync(P.join(d,'.agent-security'))&&P.dirname(d)!==d)d=P.dirname(d)}const r=require('child_process').spawnSync(process.execPath,[P.join(d,'.agent-security/final_check.js'),...process.argv.slice(1)],{stdio:'inherit'});process.exitCode=r.status===null?1:r.status\" -- --hook claude",
             "timeout": 300
           }
         ]

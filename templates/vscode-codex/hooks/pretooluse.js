@@ -40,6 +40,22 @@ const TOOL_NAME_MAP = {
   insert_edit_into_file: "Edit",
 };
 
+// VS Code's Edit tool can send `tool_input` as patch text instead of an object
+// (seen in VS Code 1.150.0). These are the files such a patch touches.
+const PATCH_TARGET = /^\*\*\* (?:(?:Add|Update|Delete) File|Move to): (.+)$/gm;
+
+// VS Code names MCP tools `<server>-<tool>`; its built-ins have no hyphen.
+// Splitting at the first hyphen guesses wrong for server names that contain
+// one, which only affects `blocked_mcp_tools` matching; argument rules apply
+// either way.
+function canonicalToolName(name) {
+  if (TOOL_NAME_MAP[name]) return TOOL_NAME_MAP[name];
+  const mcp = /^([^-\s]+)-(.+)$/.exec(name);
+  return mcp ? `mcp__${mcp[1]}__${mcp[2]}` : name;
+}
+
+const SEVERITY = { allow: 0, ask: 1, deny: 2 };
+
 function emit(action, reason) {
   process.stdout.write(
     JSON.stringify({
@@ -112,8 +128,21 @@ function main() {
   }
 
   const rawToolName = (payload && (payload.toolName || payload.tool_name)) || "";
-  const toolName = TOOL_NAME_MAP[rawToolName] || rawToolName;
+  const toolName = canonicalToolName(rawToolName);
   const toolInput = (payload && (payload.toolInput || payload.tool_input)) || {};
+
+  // Patch text: check every file it touches; the most restrictive answer wins.
+  if (typeof toolInput === "string" && toolInput.includes("*** Begin Patch")) {
+    const targets = [...toolInput.matchAll(PATCH_TARGET)].map((m) => m[1].trim());
+    if (!targets.length) denyAndExit("Guardrail could not read the patch targets; defaulting to deny.");
+    let worst = null;
+    for (const file_path of targets) {
+      const d = engine.evaluateFromDict("Write", { file_path }, payload);
+      if (!worst || SEVERITY[d.action] > SEVERITY[worst.action]) worst = d;
+    }
+    emit(worst.action, worst.reason);
+    process.exit(0);
+  }
 
   // Pass the payload straight through as audit context. The engine keeps an
   // allowlist of metadata keys and ignores everything else, so this cannot leak

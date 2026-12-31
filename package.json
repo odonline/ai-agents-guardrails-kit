@@ -1,13 +1,14 @@
 {
   "name": "install-guardrails",
   "version": "1.0.0",
-  "description": "Scaffolds agent guardrails (Claude Code / VS Code+Codex / Antigravity) with defense-in-depth policy engine, auto-detecting the project's language stack.",
+  "description": "Scaffolds agent guardrails (Claude Code / VS Code+Codex / Antigravity / OpenCode) with defense-in-depth policy engine, auto-detecting the project's language stack.",
   "bin": {
     "install-guardrails": "./install.js"
   },
   "scripts": {
     "docs": "node docs.js",
-    "test": "node test/install.test.js"
+    "test": "node test/install.test.js && node test/hardening.test.js",
+    "bench:opencode-search": "node test/bench-opencode-search.js"
   },
   "files": [
     "install.js",
@@ -16,7 +17,7 @@
     "templates/**/*"
   ],
   "engines": {
-    "node": ">=16"
+    "node": ">=22"
   },
   "license": "MIT",
   "private": false,
@@ -24,5 +25,12 @@
     "type": "git",
     "url": "https://github.com/odonline/ai-agents-guardrails-kit.git"
   },
-  "keywords": ["ai-agents", "guardrails", "claude-code", "security", "devsecops"]
+  "keywords": [
+    "ai-agents",
+    "guardrails",
+    "claude-code",
+    "opencode",
+    "security",
+    "devsecops"
+  ]
 }

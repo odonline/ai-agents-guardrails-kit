@@ -18,6 +18,7 @@
  *   npm test
  */
 const { execFileSync } = require("child_process");
+const { spawnSync } = require("child_process");
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
@@ -91,6 +92,7 @@ Object.keys(STACK_MARKERS).forEach((stack) => {
     writeFixtureFiles(dir, STACK_MARKERS[stack]());
     runInstall(dir, ["--agents", "claude-code", "--stacks", stack, "--git-hooks", "false", "--yes"]);
     assert(exists(dir, ".agent-security/policy_engine.js"), "missing policy_engine.js");
+    assert(exists(dir, ".agent-security/package.json"), "missing CommonJS module boundary");
     assert(exists(dir, ".agent-security/policy_loader.js"), "missing policy_loader.js");
     assert(exists(dir, ".agent-security/final_check.js"), "missing final_check.js");
     assert(exists(dir, ".agent-security/test_policy_engine.js"), "missing test_policy_engine.js");
@@ -429,7 +431,7 @@ function mkPayloadFixture(name, { policyYaml, withEngine = true } = {}) {
   fs.mkdirSync(path.join(sec, "vendor"), { recursive: true });
 
   const common = path.join(KIT_ROOT, "templates/common");
-  const files = ["policy_loader.js", "final_check.js"];
+  const files = ["package.json", "policy_loader.js", "final_check.js"];
   if (withEngine) files.push("policy_engine.js");
   for (const f of files) fs.copyFileSync(path.join(common, f), path.join(sec, f));
   fs.copyFileSync(
@@ -448,6 +450,9 @@ function mkPayloadFixture(name, { policyYaml, withEngine = true } = {}) {
     fs.mkdirSync(path.dirname(abs), { recursive: true });
     fs.copyFileSync(path.join(KIT_ROOT, ADAPTER_SOURCES[agent]), abs);
   }
+  const opencodePlugin = path.join(dir, ".opencode/plugins/guardrails.js");
+  fs.mkdirSync(path.dirname(opencodePlugin), { recursive: true });
+  fs.copyFileSync(path.join(KIT_ROOT, "templates/opencode/plugins/guardrails.js"), opencodePlugin);
   fs.writeFileSync(path.join(dir, "package.json"), "{}");
   return dir;
 }
@@ -534,6 +539,84 @@ test("each harness adapter denies when policy.yaml is unreadable", () => {
     const d = adapterDecision(agent, runAdapter(dir, agent, payloadFor(agent, { command: "npm test" })));
     assert(d.action === "deny", `${agent}: broken policy must deny, got ${d.action} (${d.reason})`);
   }
+});
+
+test("opencode installs its local guardrails plugin and preserves conflicts", () => {
+  const dir = mkTmp("opencode-install");
+  writeFixtureFiles(dir, STACK_MARKERS.node());
+  runInstall(dir, ["--agents", "opencode", "--stacks", "node", "--git-hooks", "false", "--yes"]);
+
+  const plugin = path.join(dir, ".opencode/plugins/guardrails.js");
+  assert(fs.existsSync(plugin), "missing OpenCode plugin");
+  assert(
+    fs.readFileSync(plugin, "utf8") ===
+      fs.readFileSync(path.join(KIT_ROOT, "templates/opencode/plugins/guardrails.js"), "utf8"),
+    "installed OpenCode plugin does not match the template"
+  );
+
+  fs.writeFileSync(plugin, "user edit\n");
+  runInstall(dir, ["--agents", "opencode", "--stacks", "node", "--git-hooks", "false", "--yes"]);
+  assert(fs.readFileSync(plugin, "utf8") === "user edit\n", "installer overwrote the user's plugin");
+  assert(fs.existsSync(`${plugin}.new`), "conflicting plugin should be written as .new");
+});
+
+test("opencode plugin enforces protected reads, recursive grep, shell, and writes", () => {
+  const dir = mkPayloadFixture("opencode-plugin", {
+    policyYaml:
+      'protected_paths:\n  - "**/config.php"\n' +
+      "blocked_commands:\n  - pattern: 'git push'\n    action: ask\n    reason: 'Push requires approval.'\n",
+  });
+  const secret = path.join(dir, "src/Includes/config/dev/config.php");
+  fs.mkdirSync(path.dirname(secret), { recursive: true });
+  fs.writeFileSync(secret, "<?php\n$DATABASE_DB = 'private';\n");
+  fs.writeFileSync(path.join(dir, "package.json"), '{"type":"module"}\n');
+
+  const plugin = path.join(dir, ".opencode/plugins/guardrails.js");
+  const script = [
+    'import { pathToFileURL } from "node:url";',
+    'const { Guardrails } = await import(pathToFileURL(process.argv[1]).href);',
+    'const hooks = await Guardrails({ directory: process.argv[2] });',
+    'try {',
+    '  await hooks["tool.execute.before"]({ tool: process.argv[3] }, { args: JSON.parse(process.argv[4]) });',
+    '  process.stdout.write("allow");',
+    '} catch (error) { process.stdout.write(`deny:${error.message}`); }',
+  ].join("\n");
+  const invoke = (tool, args) => execFileSync(
+    "node",
+    ["--input-type=module", "-e", script, plugin, dir, tool, JSON.stringify(args)],
+    { cwd: dir, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }
+  );
+
+  for (const [tool, args] of [
+    ["read", { filePath: "src/Includes/config/dev/config.php" }],
+    ["grep", { pattern: "DATABASE_DB" }],
+    ["glob", { pattern: "**/config.php" }],
+    ["bash", { command: "grep DATABASE_DB src/Includes/config/dev/config.php" }],
+    ["bash", { command: "git push origin main" }],
+    ["write", { filePath: "src/Includes/config/dev/config.php", content: "changed" }],
+    ["apply_patch", { patchText: "*** Begin Patch\n*** Update File: src/Includes/config/dev/config.php\n*** End Patch" }],
+    ["apply_patch", { patchText: "*** Begin Patch\n*** Delete File: src/Includes/config/dev/config.php\n*** End Patch" }],
+  ]) {
+    const result = invoke(tool, args);
+    assert(result.startsWith("deny:"), `${tool} should block the call, got ${result}`);
+  }
+  assert(invoke("grep", { pattern: "DATABASE_DB", include: "*.js" }) === "allow",
+    "grep restricted to JavaScript files should not be blocked by a PHP config");
+  assert(invoke("grep", { pattern: "DATABASE_DB", include: "*.{js,ts}" }) === "allow",
+    "brace-expanded JavaScript/TypeScript include should not match a PHP config");
+  assert(invoke("glob", { pattern: "**/*.{js,ts}" }) === "allow",
+    "glob restricted to JavaScript/TypeScript files should not match a PHP config");
+  assert(invoke("apply_patch", {
+    patchText: "*** Begin Patch\n*** Add File: src/new-file.js\n+ok\n*** End Patch",
+  }) === "allow", "patches to ordinary files should be allowed");
+  assert(invoke("read", {}).startsWith("deny:"), "read without filePath must fail closed");
+  assert(invoke("write", {}).startsWith("deny:"), "write without filePath must fail closed");
+
+  const engine = path.join(dir, ".agent-security/policy_engine.js");
+  fs.renameSync(engine, `${engine}.missing`);
+  assert(invoke("read", { filePath: "package.json" }).startsWith("deny:"),
+    "OpenCode plugin must block tools when the shared engine is missing");
+  fs.renameSync(`${engine}.missing`, engine);
 });
 
 test("antigravity adapter always asks for scheduling/subagent tools", () => {
@@ -726,7 +809,7 @@ test("every harness's installed hook config invokes node, never python (G13)", (
     assert(!/python/i.test(raw), `${agent}: hook config still mentions python`);
     assert(!/\.py\b/.test(raw), `${agent}: hook config still points at a .py file`);
 
-    const commands = [...raw.matchAll(/"command":\s*"([^"]+)"/g)].map((m) => m[1]);
+    const commands = [...raw.matchAll(/"command":\s*"((?:\\.|[^"\\])+)"/g)].map((m) => JSON.parse(`"${m[1]}"`));
     assert(commands.length >= 3, `${agent}: expected PreToolUse/PostToolUse/Stop commands`);
     for (const c of commands) {
       assert(c.startsWith("node "), `${agent}: command does not run node: ${c}`);
@@ -734,7 +817,10 @@ test("every harness's installed hook config invokes node, never python (G13)", (
     // Every referenced script must actually have been installed — a config
     // pointing at a file the installer never copied is the same silent failure.
     for (const c of commands) {
-      const script = c.split(/\s+/)[1];
+      // Either `node <script> ...` or the `node -e "<launcher>"` form, which
+      // names its script as the only quoted '*.js' literal.
+      const launched = c.match(/'([^']+\.js)'/);
+      const script = launched ? launched[1] : c.split(/\s+/)[1].replace(/"/g, "");
       assert(exists(dir, script), `${agent}: config references ${script}, which was not installed`);
     }
     assert(exists(dir, cfg.adapter), `${agent}: adapter not installed at ${cfg.adapter}`);
@@ -1373,6 +1459,7 @@ const HARNESS_WIRING = [
   { agent: "claude-code", config: ".claude/settings.json", adapter: ".claude/hooks/pretooluse.js" },
   { agent: "vscode-codex", config: ".github/hooks/security.json", adapter: ".github/hooks/pretooluse.js" },
   { agent: "antigravity", config: ".agents/hooks.json", adapter: ".agents/scripts/pretooluse.js" },
+  { agent: "opencode", config: ".opencode/plugins/guardrails.js", adapter: ".opencode/plugins/guardrails.js" },
 ];
 
 HARNESS_WIRING.forEach(({ agent, config, adapter }) => {
@@ -1389,7 +1476,9 @@ HARNESS_WIRING.forEach(({ agent, config, adapter }) => {
     assert(off.code === 0, `disable should exit 0, got ${off.code}:\n${off.out}`);
     assert(!fs.existsSync(live), `${config} should have been renamed away`);
     assert(fs.existsSync(parked), `expected ${config}.disabled`);
-    assert(exists(dir, adapter), "disabling must not delete the adapter — that is uninstall's job");
+    if (agent !== "opencode") {
+      assert(exists(dir, adapter), "disabling must not delete the adapter — that is uninstall's job");
+    }
     assert(exists(dir, ".agent-security/policy.yaml"), "disabling must not delete the policy");
     assert(exists(dir, ".agent-security/policy_engine.js"), "disabling must not delete the engine");
 
@@ -1410,7 +1499,7 @@ test("with every harness disabled, no hook config references the engine", () => 
   writeFixtureFiles(dir, STACK_MARKERS.node());
   runInstall(dir, [
     "--agents",
-    "claude-code,vscode-codex,antigravity",
+    "claude-code,vscode-codex,antigravity,opencode",
     "--stacks",
     "node",
     "--git-hooks",
@@ -2674,6 +2763,78 @@ test("generated CI runs every check command the stack declares", () => {
       `the "${check.name}" command must survive YAML quoting intact`
     );
   }
+});
+
+test("installs read-only audit report and records it for uninstall", () => {
+  const dir = mkTmp("report-install");
+  writeFixtureFiles(dir, STACK_MARKERS.node());
+  runInstall(dir, ["--agents", "opencode", "--stacks", "node", "--git-hooks", "false", "--yes"]);
+  const reportPath = path.join(dir, ".agent-security/report.js");
+  assert(fs.existsSync(reportPath), "report.js must be installed in the common payload");
+  assert(fs.readFileSync(reportPath, "utf8") === fs.readFileSync(path.join(KIT_ROOT, "templates/common/report.js"), "utf8"), "installed report must match its template");
+  assert(readManifest(dir).files.some((entry) => entry.path === ".agent-security/report.js"), "manifest must record report.js");
+  execFileSync("node", [path.join(dir, ".agent-security/uninstall.js"), "--yes"], { cwd: dir, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+  assert(!fs.existsSync(reportPath), "uninstall must remove the unchanged report via the manifest");
+});
+
+test("audit report aggregates safely and omits raw event fields", () => {
+  const dir = mkTmp("report-private");
+  writeFixtureFiles(dir, STACK_MARKERS.node());
+  runInstall(dir, ["--agents", "opencode", "--stacks", "node", "--git-hooks", "false", "--yes"]);
+  const security = path.join(dir, ".agent-security");
+  fs.writeFileSync(path.join(security, "policy.yaml"), [
+    "blocked_commands:", "  - pattern: 'sentinel-command'", "    action: deny",
+    "protected_paths:", "  - 'sentinel-path'", "required_checks: []", "",
+  ].join("\n"));
+  fs.writeFileSync(path.join(dir, ".cursorignore"), "sentinel-ignore\n");
+  const secret = "RAW_EVENT_SECRET_7f31";
+  fs.writeFileSync(path.join(security, "audit.log"), [
+    JSON.stringify({ action: "deny", tool_name: "Bash", matched_rule: "sentinel-command", command: secret, details: { resolved_path: secret, text: secret }, session: { session_id: secret } }),
+    JSON.stringify({ action: "deny", tool_name: "Read", matched_rule: "policy.yaml pattern 'sentinel-path'", details: { command: secret } }),
+    JSON.stringify({ action: "deny", tool_name: "Read", matched_rule: "'.cursorignore' pattern 'sentinel-ignore'", details: secret }),
+    "not json", JSON.stringify({ action: "unknown", tool_name: "invalid" }), "",
+  ].join("\n"));
+  const result = spawnSync("node", [path.join(security, "report.js"), "--json"], { cwd: dir, encoding: "utf8" });
+  assert(result.status === 0, `report failed: ${result.stderr}`);
+  assert(!result.stdout.includes(secret) && !result.stdout.includes("sentinel-command") && !result.stdout.includes("sentinel-path") && !result.stdout.includes("sentinel-ignore"), "raw event values and patterns must not be emitted");
+  const report = JSON.parse(result.stdout);
+  assert(report.events === 3 && report.invalidLines === 2, "valid and invalid records must be counted");
+  assert(report.ruleHits["blocked_commands[0]"] === 1, "blocked command maps to its positional label");
+  assert(report.ruleHits["protected_paths[0]"] === 1, "protected path maps to its positional label");
+  assert(report.ignoreFileHits[".cursorignore"] === 1, "ignore hits map only to the ignore basename");
+  assert(report.unobservedRules.length === 0, "observed configured rules must not be called unobserved");
+});
+
+test("audit report handles missing log, invalid policy, and preexisting conflict", () => {
+  const dir = mkTmp("report-edge");
+  writeFixtureFiles(dir, STACK_MARKERS.node());
+  const security = path.join(dir, ".agent-security");
+  fs.mkdirSync(security, { recursive: true });
+  fs.writeFileSync(path.join(security, "report.js"), "user-owned\n");
+  runInstall(dir, ["--agents", "opencode", "--stacks", "node", "--git-hooks", "false", "--yes"]);
+  assert(fs.readFileSync(path.join(security, "report.js"), "utf8") === "user-owned\n", "preexisting report must not be overwritten");
+  assert(fs.existsSync(path.join(security, "report.js.new")), "conflict must produce .new");
+  // Run the shipped report, not the user's placeholder.
+  fs.copyFileSync(path.join(security, "report.js.new"), path.join(security, "report.js"));
+  const cmd = (args) => spawnSync("node", [path.join(security, "report.js"), ...args], { cwd: dir, encoding: "utf8" });
+  const missing = cmd(["--json"]);
+  assert(missing.status === 0 && JSON.parse(missing.stdout).missingLog, "missing audit log must produce an empty report");
+  fs.writeFileSync(path.join(security, "policy.yaml"), "blocked_commands: [\n");
+  const invalidPolicy = cmd(["--json"]);
+  assert(invalidPolicy.status !== 0 && /policy/i.test(invalidPolicy.stderr), "invalid policy must fail with a clear error");
+  assert(cmd(["--unknown"]).status !== 0, "unknown arguments must fail");
+});
+
+test("OpenCode search benchmark reports measurements and rejects invalid options", () => {
+  const script = path.join(KIT_ROOT, "test/bench-opencode-search.js");
+  const result = spawnSync("node", [script, "--sizes", "2", "--runs", "1", "--json"], { cwd: KIT_ROOT, encoding: "utf8", timeout: 60000 });
+  assert(result.status === 0, `benchmark failed: ${result.stderr}`);
+  const report = JSON.parse(result.stdout);
+  assert(report.node && report.platform && report.results[0].files === 3, "benchmark metadata and synthetic file count must be reported");
+  assert(Object.keys(report.results[0].measurements).length === 4, "startup and all three scenarios must be measured");
+  assert(!result.stdout.includes(os.tmpdir()), "temporary fixture paths must not be emitted");
+  const invalid = spawnSync("node", [script, "--sizes", "50001"], { cwd: KIT_ROOT, encoding: "utf8" });
+  assert(invalid.status !== 0, "out-of-range sizes must fail");
 });
 
 console.log(`\n${pass} passed, ${fail} failed`);

@@ -36,6 +36,9 @@ const AGENTS = {
     files: [
       { src: "vscode-codex/hooks/security.json", dest: ".github/hooks/security.json" },
       { src: "vscode-codex/hooks/pretooluse.js", dest: ".github/hooks/pretooluse.js" },
+      // Codex reads .codex/, not .github/hooks/.
+      { src: "codex/hooks.json", dest: ".codex/hooks.json" },
+      { src: "codex/hooks/pretooluse.js", dest: ".codex/hooks/pretooluse.js" },
     ],
   },
   antigravity: {
@@ -45,13 +48,21 @@ const AGENTS = {
       { src: "antigravity/scripts/pretooluse.js", dest: ".agents/scripts/pretooluse.js" },
     ],
   },
+  opencode: {
+    label: "OpenCode",
+    files: [
+      { src: "opencode/plugins/guardrails.js", dest: ".opencode/plugins/guardrails.js" },
+    ],
+  },
 };
 
 // These are language-agnostic — they operate on shell/git/path semantics,
 // not on the project's source language — so they're copied verbatim.
 const COMMON_FILES = [
+  { src: "common/package.json", dest: ".agent-security/package.json" },
   { src: "common/policy_engine.js", dest: ".agent-security/policy_engine.js" },
   { src: "common/policy_loader.js", dest: ".agent-security/policy_loader.js" },
+  { src: "common/report.js", dest: ".agent-security/report.js" },
   { src: "common/final_check.js", dest: ".agent-security/final_check.js" },
   { src: "common/test_policy_engine.js", dest: ".agent-security/test_policy_engine.js" },
   // These three ship into the target on purpose: bootstrap.sh deletes its own
@@ -807,7 +818,7 @@ async function main() {
     console.log(`
 install-guardrails
 
-  --agents claude-code,vscode-codex,antigravity   Salta el prompt de agentes
+  --agents claude-code,vscode-codex,antigravity,opencode   Salta el prompt de agentes
   --stacks node,php,java-maven,java-gradle,python  Salta la detección de stack ("none" = ninguno)
   --target <dir>                                  Directorio del proyecto (default: cwd)
   --git-hooks / --git-hooks false                  Instalar hooks de Husky + workflow de CI

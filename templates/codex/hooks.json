@@ -1,0 +1,28 @@
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "^(Bash|apply_patch|mcp__.*)$",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node -e \"const p=require('path'),f=require('fs');let d=process.cwd();const h=()=>p.join(d,'.codex','hooks','pretooluse.js');while(!f.existsSync(h())&&p.dirname(d)!==d)d=p.dirname(d);require(h())\"",
+            "timeout": 5,
+            "onFailure": "block"
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node -e \"const p=require('path'),f=require('fs');let d=process.cwd();const s=()=>p.join(d,'.agent-security','final_check.js');while(!f.existsSync(s())&&p.dirname(d)!==d)d=p.dirname(d);process.exitCode=require(s()).runStopHook('codex',[])\"",
+            "timeout": 300
+          }
+        ]
+      }
+    ]
+  }
+}

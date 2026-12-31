@@ -115,3 +115,18 @@ piece is missing. But it also means a green completion report on a machine
 without the full toolchain proves less than it looks like it proves — the
 actual `command` that ran is included in the report specifically so this
 can be told apart after the fact.
+
+## OpenCode Search Benchmark
+
+Run `node test/bench-opencode-search.js --sizes 50,3000 --runs 5` for a
+manual synthetic measurement, or add `--json` for machine-readable output.
+The npm alias is `npm run bench:opencode-search -- --sizes 50,3000 --runs 5
+--json`. Sizes are limited to 1..50000 and runs to 1..20.
+
+The benchmark reports Node process startup plus plugin initialization
+separately from the measured hook duration for a full no-match traversal, a
+direct protected-file deny, and an include filter that excludes the protected
+sentinel. It reports median and nearest-rank p90, and deletes its temporary
+fixtures. These are the guardrails plugin and engine's costs; they do not
+measure OpenCode's own grep/glob implementation or a whole interactive
+session. Timings are informational and are not CI thresholds.

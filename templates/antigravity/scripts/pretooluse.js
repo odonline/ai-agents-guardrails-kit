@@ -28,7 +28,26 @@ const TOOL_NAME_MAP = {
   write_to_file: "Write",
   replace_file_content: "Edit",
   multi_replace_file_content: "Edit",
+  write_file: "Write",
+  edit_file: "Edit",
+  read_file: "Read",
 };
+
+// Antigravity argument names -> the names the engine reads. Translation only.
+const ARG_NAME_MAP = {
+  CommandLine: "command",
+  Path: "file_path",
+  TargetFile: "file_path",
+  AbsolutePath: "file_path",
+};
+
+function normalizeArgs(args) {
+  const out = { ...args };
+  for (const [from, to] of Object.entries(ARG_NAME_MAP)) {
+    if (typeof args[from] === "string" && args[from]) out[to] = args[from];
+  }
+  return out;
+}
 
 // Antigravity-only tools with persistent or recurring effects and no path or
 // command for the engine to inspect. They always require approval.
@@ -97,7 +116,7 @@ function main() {
 
   const toolCall = (payload && payload.toolCall) || {};
   const rawToolName = toolCall.name || "";
-  const toolInput = toolCall.args || {};
+  const toolInput = normalizeArgs(toolCall.args || {});
 
   // Checked before loading the engine: these need no policy evaluation, so a
   // missing engine should not turn an `ask` into a `deny` here.
@@ -124,7 +143,20 @@ function main() {
   // auto-approving mode it is approved with no prompt. Without the mode on the
   // line, "asked and a human said yes" and "asked and the mode said yes" look
   // identical after the fact.
-  const decision = engine.evaluateFromDict(toolName, toolInput, payload);
+  let name = toolName;
+  let input = toolInput;
+  if (rawToolName === "call_mcp_tool") {
+    name = `mcp__${toolInput.ServerName}__${toolInput.ToolName}`;
+    input = { arguments: toolInput.Arguments };
+  }
+
+  // A mapped tool whose target we cannot read is a tool we cannot judge (G2).
+  const needs = { Bash: "command", Write: "file_path", Edit: "file_path", Read: "file_path" }[toolName];
+  if (needs && !toolInput[needs] && !toolInput.path) {
+    denyAndExit(`Guardrail could not find '${needs}' in ${rawToolName} arguments; defaulting to deny.`);
+  }
+
+  const decision = engine.evaluateFromDict(name, input, payload);
   emit(decision.action, decision.reason);
   process.exit(0);
 }
