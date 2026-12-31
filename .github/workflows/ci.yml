@@ -18,7 +18,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest, macos-latest]
-        node: [18, 20, 22]
+        node: [22, 24]
     defaults:
       run:
         shell: bash
@@ -26,7 +26,7 @@ jobs:
       - uses: actions/checkout@v4
 
       # Sin instalación de dependencias: el kit es zero-dependency (G1) y el
-      # payload vendoriza su única dependencia (js-yaml), así que node:20 ya
+      # payload vendoriza su única dependencia (js-yaml), así que Node ya
       # tiene todo lo que necesitan los dos lados.
       - uses: actions/setup-node@v4
         with:

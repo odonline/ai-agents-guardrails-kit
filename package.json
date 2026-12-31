@@ -17,7 +17,7 @@
     "templates/**/*"
   ],
   "engines": {
-    "node": ">=18"
+    "node": ">=22"
   },
   "license": "MIT",
   "private": false,
@@ -25,5 +25,12 @@
     "type": "git",
     "url": "https://github.com/odonline/ai-agents-guardrails-kit.git"
   },
-  "keywords": ["ai-agents", "guardrails", "claude-code", "opencode", "security", "devsecops"]
+  "keywords": [
+    "ai-agents",
+    "guardrails",
+    "claude-code",
+    "opencode",
+    "security",
+    "devsecops"
+  ]
 }

@@ -8,9 +8,9 @@ stages:
 
 self-test:
   stage: test
-  image: node:20
+  image: node:22
   # No before_script: the payload has nothing to install. The policy engine
-  # runs on Node and vendors its only dependency (js-yaml), so node:20 already
+  # runs on Node and vendors its only dependency (js-yaml), so node:22 already
   # has everything both the kit and the installed payload need.
   script:
     - |
