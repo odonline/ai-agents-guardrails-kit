@@ -292,5 +292,27 @@ test("T28 a project opened through a symlinked root is not treated as outside it
   const escape = engine.evaluate("Read", { file_path: "../outside.txt" }, link);
   assert(escape.action === "deny", `../outside.txt: ${escape.action}`);
 });
+
+// Payload shapes captured from VS Code 1.150.0 (T13 smoke test).
+const vscodeDecision = (d, tool_name, tool_input) => {
+  const r = hook(d, "node .github/hooks/pretooluse.js", { hook_event_name: "PreToolUse", tool_name, tool_input });
+  return JSON.parse(r.stdout).hookSpecificOutput.permissionDecision;
+};
+test("T29 vscode patch-text edits are checked against the policy", () => {
+  const d = project("vscode-codex");
+  const patch = (target) => `*** Begin Patch\n*** Update File: ${target}\n@@\n+# t13\n*** End Patch\n`;
+  assert(vscodeDecision(d, "Edit", patch(".agent-security/policy.yaml")) === "deny", "policy.yaml edit not denied");
+  assert(vscodeDecision(d, "Edit", patch(".env")) === "deny", ".env edit not denied");
+  assert(vscodeDecision(d, "Edit", "*** Begin Patch\n*** Add File: src/ok.js\n+x\n*** End Patch\n") === "allow", "ordinary edit blocked");
+  const mixed = "*** Begin Patch\n*** Add File: src/ok.js\n+x\n*** Update File: .env\n+y\n*** End Patch\n";
+  assert(vscodeDecision(d, "Edit", mixed) === "deny", "one protected target in a multi-file patch must deny");
+  assert(vscodeDecision(d, "Edit", "*** Begin Patch\n@@\n+x\n*** End Patch\n") === "deny", "unreadable patch not denied");
+});
+test("T29b vscode server-tool MCP names follow the MCP rules", () => {
+  const d = project("vscode-codex");
+  assert(vscodeDecision(d, "t13-run_query", { sql: "select 1" }) === "ask", "plain MCP call did not ask");
+  assert(vscodeDecision(d, "t13-run_query", { sql: "DROP TABLE users" }) === "deny", "DROP TABLE not denied");
+  assert(vscodeDecision(d, "tool_search_tool", { query: "t13" }) === "allow", "built-in tool treated as MCP");
+});
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
