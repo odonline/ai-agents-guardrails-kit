@@ -278,5 +278,19 @@ test("T21c the opencode plugin cannot be removed or moved", () => {
   assert(!bad.length, `allowed: ${bad.join(" | ")}`);
   assert(openCode(d, "bash", { command: "ls .opencode" }) === "allow", "listing blocked");
 });
+
+test("T28 a project opened through a symlinked root is not treated as outside itself", () => {
+  // macOS tmpdir (/var -> /private/var) is exactly this case.
+  const real = project("claude-code");
+  const link = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "gr-link-")), "proj");
+  fs.symlinkSync(real, link, process.platform === "win32" ? "junction" : "dir");
+  const engine = require(path.join(link, ".agent-security", "policy_engine.js"));
+  const ordinary = engine.evaluate("Read", { file_path: "package.json" }, link);
+  assert(ordinary.action === "allow", `package.json: ${ordinary.action} ${ordinary.reason}`);
+  const secret = engine.evaluate("Read", { file_path: ".env" }, link);
+  assert(secret.action === "deny" && !/outside the workspace/.test(secret.reason), `.env: ${secret.reason}`);
+  const escape = engine.evaluate("Read", { file_path: "../outside.txt" }, link);
+  assert(escape.action === "deny", `../outside.txt: ${escape.action}`);
+});
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

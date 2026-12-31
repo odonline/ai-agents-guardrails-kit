@@ -356,9 +356,18 @@ function samePath(a, b) {
     : a === b;
 }
 
+/**
+ * The workspace root with symlinks resolved, like the paths compared against
+ * it. Without this, a root reached through a symlink (macOS tmpdir is
+ * /var -> /private/var) makes every path inside it look outside.
+ */
+function realWorkspaceRoot(workspaceRoot) {
+  return toPosix(resolvePath(".", workspaceRoot) || path.resolve(String(workspaceRoot)));
+}
+
 /** True when `resolved` is not the workspace root nor anything beneath it. */
 function pathEscapesWorkspace(resolved, workspaceRoot) {
-  const root = toPosix(path.resolve(String(workspaceRoot)));
+  const root = realWorkspaceRoot(workspaceRoot);
   const target = toPosix(resolved);
   if (samePath(target, root)) return false;
   const prefix = root.endsWith("/") ? root : root + "/";
@@ -369,7 +378,7 @@ function pathEscapesWorkspace(resolved, workspaceRoot) {
 
 /** Workspace-relative form of `resolved`, or null when it is outside. */
 function relativeToWorkspace(resolved, workspaceRoot) {
-  const root = toPosix(path.resolve(String(workspaceRoot)));
+  const root = realWorkspaceRoot(workspaceRoot);
   const target = toPosix(resolved);
   const prefix = root.endsWith("/") ? root : root + "/";
   const matches = CASE_INSENSITIVE_PATHS
